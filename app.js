@@ -5,7 +5,7 @@
    ===================================================================== */
 "use strict";
 const C = window.CONFIG;
-const VERSAO = "9.3";
+const VERSAO = "9.1";
 // Toda chamada ao servidor tem prazo: com sinal fraco, em vez de ficar "carregando" para sempre, avisa e deixa tentar de novo
 function fetchComPrazo(url, opts = {}) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
@@ -140,7 +140,7 @@ const ini = (n) => String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map
 const nomeN = (id) => S.nucleoPorId[id]?.nome ?? "—";
 const local = (l) => { const v = [...(l || [])].sort((a, b) => a - b); return !v.length ? "Toda a granja" : v.length === 1 ? `Aviário ${v[0]}` : `Aviários ${v.join(", ")}`; };
 const localCurto = (l) => { const v = [...(l || [])].sort((a, b) => a - b); return !v.length ? "Granja toda" : `Av. ${v.join(", ")}`; };
-const sev = (p) => p ? `<span class="sev${p === "EMERGENCIA" ? " emg" : ""}" style="--pc:${PCOR[p]}">${PRIO[p].rot}</span>` : `<span class="sev none">A classificar</span>`;
+const sev = (p) => p ? `<span class="sev" style="--pc:${PCOR[p]}">${PRIO[p].rot}</span>` : `<span class="sev none">A classificar</span>`;
 const stTag = (s, o) => ehPredial(o) ? `<span class="st predial">${ic("home")}Com o serviço predial</span>` : o?.pausada_em && s === "EM ATENDIMENTO" && ehEtapa(o.pausa_motivo)
   ? `<span class="st etapa${pausaLonga(o) ? " longa" : ""}">${ic(MOTIVOS[o.pausa_motivo].i)}${MOTIVOS[o.pausa_motivo].etapa} · ${fmtMin(pausaMin(o))}</span>`
   : o?.pausada_em && s === "EM ATENDIMENTO"
@@ -396,9 +396,7 @@ function ir(id) {
   <div class="shell">
     <nav class="rail" aria-label="Menu">
       <div class="rail-logo"><img src="${C.LOGO}" alt="${esc(C.NOME_EMPRESA)}"></div>
-      ${(() => { const l = rotas().map((r) => `<a href="#" data-r="${r.id}" ${r.id === id ? 'aria-current="page"' : ""}>${ic(r.i)}${r.rot}<span class="dot" data-badge="${r.id}" hidden></span></a>`);
-        if (tem("tecnico")) l.splice(Math.ceil(l.length / 2), 0, `<button class="fab mob-only" id="btnFab" aria-label="Abrir nova OS">${ic("plus")}</button>`);
-        return l.join(""); })()}
+      ${rotas().map((r) => `<a href="#" data-r="${r.id}" ${r.id === id ? 'aria-current="page"' : ""}>${ic(r.i)}${r.rot}<span class="dot" data-badge="${r.id}" hidden></span></a>`).join("")}
       <div class="rail-bottom"><button class="av-btn" id="btnPerfil" title="${esc(S.eu.nome)} — perfil">${av(S.eu.id)}</button></div>
     </nav>
     <div class="main">
@@ -418,7 +416,7 @@ function ir(id) {
   </div>`;
   $(".rail").onclick = (e) => { const a = e.target.closest("[data-r]"); if (a) { e.preventDefault(); ir(a.dataset.r); rolagem().scrollTop = 0; } };
   $("#btnPerfil").onclick = $("#btnPerfilM").onclick = folhaPerfil;
-  $("#btnNovaTop")?.addEventListener("click", novaOS); $("#btnFab")?.addEventListener("click", (e) => { e.stopPropagation(); novaOS(); });
+  $("#btnNovaTop")?.addEventListener("click", novaOS);
   $("#btnAvisos").onclick = async (e) => { e.currentTarget.classList.add("girando"); await atualizarBadges(true); $("#btnAvisos")?.classList.remove("girando"); folhaAvisos(); };
   $("#btnAtualizar").onclick = atualizarTudo;
   ({ inicio: viewInicio, ordens: viewOrdens, painel: viewPainel, usuarios: viewUsuarios, relatorios: viewRelatorios, controles: viewControles })[id]();
