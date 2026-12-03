@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&display=swap');
 /* =====================================================================
    OS Granjas — protótipo de interface (do zero)
    Conceito: app de campo orientado a tarefas.
@@ -1288,3 +1289,89 @@ table.rt .linkish { font-size: 13px; }
 .mos-t2 th.ck, .mos-t2 td.ck { width: 64px; text-align: center; padding-left: 10px; padding-right: 4px; }
 .mos-t2 .ckb span { width: 20px; height: 20px; border-radius: 6px; }
 .mos.parcial { border-color: #F1D98C; }
+
+/* =====================================================================
+   v9.3 (prévia) — CELULAR: ajuste de tela do iPhone + refinamento leve.
+   1) Topo: a faixa da barra de status vira um bloco vermelho fixo (fora da
+      área que rola). No iPhone (iOS 26), o sistema aplica um degradê claro
+      sobre o que rola por baixo da barra de status — era o "esbranquiçado".
+   2) Barra de baixo: o app fica preso às bordas reais da tela (position
+      fixed + inset 0) em vez de 100dvh, que no app instalado do iPhone às
+      vezes mede menos que a tela e deixava a barra "flutuando".
+   3) Visual: fonte Sora, cor única no topo (sem degradê), tudo um pouco
+      mais compacto, sombras leves e avisos em uma linha.
+   ===================================================================== */
+:root { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); --topo: #BE1623; }
+@media (max-width: 860px) {
+  /* ---------- 1 e 2: encaixe na tela ---------- */
+  html, body:has(.shell) { background: var(--surface); }
+  body:has(.shell) { height: auto; }
+  .shell { position: fixed; inset: 0; height: auto; padding-top: var(--sat); background: var(--topo); }
+  .main { background: var(--bg); }
+  .topbar { padding-top: 0 !important; height: 56px !important; }
+  .rail { padding-bottom: max(6px, var(--sab)) !important; background: var(--surface); }
+  .page { border-top: var(--sat) solid var(--topo); }
+  .page-bar { padding-top: 0 !important; height: 54px !important; }
+  .sheet.full { border-top: var(--sat) solid var(--topo); }
+  .sheet.full .sheet-h { padding-top: 14px !important; }
+  #offline { top: calc(8px + var(--sat)); }
+
+  /* ---------- 3: refinamento ---------- */
+  :root { --font: "Sora", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { font-size: 14px; letter-spacing: -.005em; }
+  /* topo e saudação numa cor só, sem degradê nem sombra */
+  .topbar { background: var(--topo); box-shadow: none; }
+  .topbar h1 { font-size: 16.5px; font-weight: 600; }
+  .topbar .mark img { width: 50px; filter: none; }
+  .topbar .bell { width: 36px; height: 36px; border-radius: 11px; background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .16); }
+  .topbar .av-btn .avatar { width: 36px; height: 36px; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .5); }
+  .hello { background: var(--topo); padding: 6px 16px 28px; margin-bottom: 14px; border-radius: 0 0 22px 22px; }
+  .hello small { font-size: 12px; } .hello h2 { font-size: 20px; font-weight: 600; margin-top: 1px; }
+  /* aviso urgente mais baixo */
+  .alerta-emerg { padding: 10px 14px; border-radius: 14px; box-shadow: 0 4px 14px rgba(120, 10, 20, .18); }
+  .alerta-emerg b { font-size: 14px; } .alerta-emerg small { font-size: 12px; }
+  .hello + .cta-nova, .hello + .stats, .hello + .alerta-emerg { margin-top: -22px; }
+  /* números mais compactos */
+  .stats { gap: 8px; margin-bottom: 14px; }
+  .stat { padding: 10px 12px; border-radius: 14px; box-shadow: 0 1px 2px rgba(16, 18, 20, .05); }
+  .stat small { font-size: 12px; } .stat b { font-size: 24px; margin-top: 2px; font-weight: 700; }
+  /* atalhos */
+  .cta-nova { padding: 11px 13px; border-radius: 14px; gap: 12px; box-shadow: 0 1px 2px rgba(16, 18, 20, .05); margin-bottom: 16px; }
+  .cta-nova .ic { width: 40px; height: 40px; border-radius: 12px; } .cta-nova .ic svg.i { width: 21px; height: 21px; }
+  .cta-nova b { font-size: 14.5px; } .cta-nova span { font-size: 12.5px; }
+  /* seções e cartões */
+  .section { margin-bottom: 18px; }
+  .section-h { margin-bottom: 8px; } .section-h h3 { font-size: 15px; font-weight: 600; }
+  .stack { gap: 8px; }
+  .os { padding: 12px 14px; border-radius: 14px; box-shadow: 0 1px 2px rgba(16, 18, 20, .05); }
+  .os::before { width: 3px; top: 12px; bottom: 12px; border-radius: 0 3px 3px 0; }
+  .os-id { font-family: var(--font); font-size: 11.5px; font-weight: 600; letter-spacing: 0; }
+  .os-title { font-size: 15px; font-weight: 600; letter-spacing: -.015em; margin-top: 4px; }
+  .os-meta { font-size: 12.5px; margin-top: 4px; }
+  .os-foot { margin-top: 9px; padding-top: 8px; font-size: 12.5px; }
+  .sev { border-radius: 999px; font-size: 11px; font-weight: 600; height: 20px; }
+  .os-actions { margin-top: 10px; gap: 8px; }
+  .os-actions .btn { min-height: 44px; font-size: 14.5px; }
+  .btn { font-weight: 600; } .btn-brand, .btn-primary { box-shadow: none !important; }
+  /* barra de baixo */
+  .rail { border-top: 1px solid var(--line); box-shadow: none; padding-top: 5px; }
+  .rail a { font-size: 11px; font-weight: 500; padding: 4px 2px; gap: 2px; }
+  .rail a svg.i { width: 22px; height: 22px; stroke-width: 1.8; }
+  .rail a[aria-current="page"] { font-weight: 600; }
+  /* telas do gestor (painel e relatórios no celular): blocos mais enxutos */
+  .kpi, .card { border-radius: 14px; box-shadow: 0 1px 2px rgba(16, 18, 20, .05); }
+  .kpi { padding: 12px 14px; } .kpi b { font-size: 24px; }
+  .ctl-res > div, .rel-doc { border-radius: 14px; }
+  /* janela de avisos: um aviso por linha */
+  .sheet-h small { display: none; }
+  .avisos { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .aviso { flex-wrap: nowrap !important; min-width: 0; gap: 10px; padding: 9px 10px; border-radius: 12px; }
+  .aviso-ic { width: 30px; height: 30px; border-radius: 50%; } .aviso-ic svg.i { width: 16px; height: 16px; }
+  .aviso-tx { flex: 1 1 0; min-width: 0; overflow: hidden; }
+  .aviso-tx b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .aviso-tx small { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 0; }
+  .aviso-tx em { display: none; }
+  .aviso .btn-sm { flex: none !important; margin: 0 !important; min-height: 36px !important; height: 36px; padding: 0 12px; font-size: 12.5px; border-radius: 999px; max-width: 136px; white-space: nowrap; box-shadow: none; }
+  /* detalhe da OS */
+  .det-grid div { padding: 10px 12px; }
+}
