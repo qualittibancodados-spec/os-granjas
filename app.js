@@ -5,7 +5,7 @@
    ===================================================================== */
 "use strict";
 const C = window.CONFIG;
-const VERSAO = "9.3";
+const VERSAO = "9.4";
 // Toda chamada ao servidor tem prazo: com sinal fraco, em vez de ficar "carregando" para sempre, avisa e deixa tentar de novo
 function fetchComPrazo(url, opts = {}) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
@@ -37,6 +37,10 @@ const P = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   checkc: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
   alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"/>',
+  star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   send: '<path d="M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11zM21.85 2.15 10.91 13.09"/>',
   play: '<polygon points="6 3 20 12 6 21 6 3"/>',
@@ -133,6 +137,7 @@ function fmtMin(m) {
   const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60); return h ? `${d} d ${h} h` : `${d} d`;
 }
 const idade = (ts) => fmtMin((Date.now() - new Date(ts)) / 6e4);
+const idadeCurta = (ts) => { const m = (Date.now() - new Date(ts)) / 6e4; if (m < 60) return `há ${Math.max(1, Math.round(m))} min`; if (m < 48 * 60) return `há ${Math.floor(m / 60)} h`; return `há ${Math.floor(m / 1440)} dias`; };
 const nomeU = (id) => (id && S.usuarios[id] ? S.usuarios[id].nome : "—");
 // avatar com foto (quando houver) ou iniciais
 const av = (id, cls = "") => { const u = S.usuarios[id]; return u?.foto ? `<span class="avatar ${cls}"><img src="${u.foto}" alt=""></span>` : `<span class="avatar ${cls}">${ini(u?.nome)}</span>`; };
@@ -261,7 +266,7 @@ async function carregarUsuarios() {
   S.usuarios = Object.fromEntries(data.map((u) => [u.id, { ...u, foto: u.foto_em ? cache[u.id]?.foto || null : null }]));
 }
 async function statusSistema() {
-  try { const { data, error } = await sb.from("app_status").select("em_manutencao,mensagem,atualizado_em").maybeSingle(); return error ? { erro: error } : data || {}; }
+  try { const { data, error } = await sb.from("app_status").select("*").maybeSingle(); return error ? { erro: error } : data || {}; }
   catch (e) { return { erro: e }; }
 }
 async function iniciar() {
@@ -335,7 +340,7 @@ function vigiarAcesso() {
     if (!error && (!data || !data.ativo || data.excluido_em)) return sair("Seu acesso foi retirado pelo administrador.");
     const st = await statusSistema();
     if (!st.erro) { S.status = st; if (st.em_manutencao && !tem("admin")) return telaManutencao(st); }
-    const bm = $("#bannerManut"); if (bm) bm.hidden = !(st.em_manutencao && tem("admin"));
+    const bm = $("#bannerManut"); if (bm) bm.hidden = !(st.em_manutencao && tem("admin")); pintarAvisoApp();
   };
   vigiarAcesso.t = setInterval(conferir, 60000);
   if (!vigiarAcesso.ligado) { vigiarAcesso.ligado = true; document.addEventListener("visibilitychange", () => { if (!document.hidden) conferir(); }); }
@@ -396,7 +401,9 @@ function ir(id) {
   <div class="shell">
     <nav class="rail" aria-label="Menu">
       <div class="rail-logo"><img src="${C.LOGO}" alt="${esc(C.NOME_EMPRESA)}"></div>
-      ${rotas().map((r) => `<a href="#" data-r="${r.id}" ${r.id === id ? 'aria-current="page"' : ""}>${ic(r.i)}${r.rot}<span class="dot" data-badge="${r.id}" hidden></span></a>`).join("")}
+      ${(() => { const l = rotas().map((r) => `<a href="#" data-r="${r.id}" ${r.id === id ? 'aria-current="page"' : ""}>${ic(r.i)}${r.rot}<span class="dot" data-badge="${r.id}" hidden></span></a>`);
+        if (tem("tecnico") && !tem("gestor")) l.splice(Math.ceil(l.length / 2), 0, `<button class="fab" id="btnFab" aria-label="Abrir nova OS">${ic("plus")}</button>`);
+        return l.join(""); })()}
       <div class="rail-bottom"><button class="av-btn" id="btnPerfil" title="${esc(S.eu.nome)} — perfil">${av(S.eu.id)}</button></div>
     </nav>
     <div class="main">
@@ -411,16 +418,82 @@ function ir(id) {
           <button class="av-btn mob-only" id="btnPerfilM">${av(S.eu.id)}</button></div>
       </header>
       <div class="banner-manut" id="bannerManut" ${S.status?.em_manutencao && tem("admin") ? "" : "hidden"}>${ic("tool")}Sistema em manutenção: só administradores estão acessando. Desligue em Controles → Sistema.</div>
+      <div class="aviso-app" id="avisoApp" hidden></div>
       <div id="view"></div>
     </div>
   </div>`;
   $(".rail").onclick = (e) => { const a = e.target.closest("[data-r]"); if (a) { e.preventDefault(); ir(a.dataset.r); rolagem().scrollTop = 0; } };
   $("#btnPerfil").onclick = $("#btnPerfilM").onclick = folhaPerfil;
-  $("#btnNovaTop")?.addEventListener("click", novaOS);
+  $("#btnNovaTop")?.addEventListener("click", novaOS); $("#btnFab")?.addEventListener("click", (e) => { e.stopPropagation(); novaOS(); });
   $("#btnAvisos").onclick = async (e) => { e.currentTarget.classList.add("girando"); await atualizarBadges(true); $("#btnAvisos")?.classList.remove("girando"); folhaAvisos(); };
   $("#btnAtualizar").onclick = atualizarTudo;
   ({ inicio: viewInicio, ordens: viewOrdens, painel: viewPainel, usuarios: viewUsuarios, relatorios: viewRelatorios, controles: viewControles })[id]();
-  atualizarBadges();
+  atualizarBadges(); pintarAvisoApp(); convitesAvaliacao();
+}
+/* ---------------- aviso do administrador (faixa fina no topo) ---------------- */
+const chaveAvisoFechado = () => "osg_aviso_fechado_" + (S.eu?.id || "");
+function pintarAvisoApp() {
+  const el = $("#avisoApp"); if (!el) return; const st = S.status || {};
+  let fechado = ""; try { fechado = localStorage.getItem(chaveAvisoFechado()) || ""; } catch (e) {}
+  const mostra = st.aviso_ativo && st.aviso_texto && fechado !== String(st.aviso_em);
+  el.hidden = !mostra; if (!mostra) return;
+  el.className = "aviso-app" + (st.aviso_tom === "atencao" ? " atencao" : "");
+  el.innerHTML = `${ic(st.aviso_tom === "atencao" ? "alert" : "info")}<span>${esc(st.aviso_texto)}</span><button aria-label="Fechar aviso">${ic("x")}</button>`;
+  $("button", el).onclick = () => { try { localStorage.setItem(chaveAvisoFechado(), String(st.aviso_em)); } catch (e) {} el.hidden = true; };
+}
+/* ---------------- avaliação do app ---------------- */
+const CARAS = [["😞", "Ruim"], ["🙁", "Fraco"], ["😐", "Ok"], ["🙂", "Bom"], ["😄", "Ótimo"]];
+function folhaAvaliar(nota0 = 0, origem = "menu") {
+  let nota = nota0, tipo = "SUGESTAO";
+  folha({
+    titulo: "Avaliar o app", sub: "Sua opinião ajuda a melhorar o app para toda a equipe",
+    corpo: `<div class="av-caras" id="avCaras">${CARAS.map(([e, r], i) => `<button data-n="${i + 1}" aria-pressed="${nota === i + 1}"><span>${e}</span><small>${r}</small></button>`).join("")}</div>
+      <div class="label">Sobre o quê?</div>
+      <div class="seg av-tipo" id="avTipo">${[["SUGESTAO", "Sugestão"], ["PROBLEMA", "Problema"], ["ELOGIO", "Elogio"]].map(([k, r]) => `<button data-t="${k}" aria-pressed="${k === tipo}">${r}</button>`).join("")}</div>
+      <label class="field"><span>Quer contar mais? <em>(opcional)</em></span><textarea class="input" id="avTxt" rows="3" maxlength="1000" placeholder="Ex.: seria bom ter… / tive dificuldade em…"></textarea></label>
+      <label class="av-anon"><input type="checkbox" id="avAnon"><span>Enviar sem o meu nome</span></label>`,
+    rodape: `<button class="btn" data-fechar>Agora não</button><button class="btn btn-primary" id="avEnviar" ${nota ? "" : "disabled"}>Enviar</button>`,
+    aoAbrir: (el, fechar) => {
+      $("#avCaras", el).onclick = (e) => { const b = e.target.closest("[data-n]"); if (!b) return; nota = +b.dataset.n;
+        $$("#avCaras button", el).forEach((x) => x.setAttribute("aria-pressed", x === b)); $("#avEnviar", el).disabled = false; };
+      $("#avTipo", el).onclick = (e) => { const b = e.target.closest("[data-t]"); if (!b) return; tipo = b.dataset.t; $$("#avTipo button", el).forEach((x) => x.setAttribute("aria-pressed", x === b)); };
+      $("#avEnviar", el).onclick = (e) => busy(e.currentTarget, async () => {
+        await rpc("enviar_avaliacao", { p_nota: nota, p_tipo: tipo, p_texto: $("#avTxt", el).value, p_anonima: $("#avAnon", el).checked, p_versao: VERSAO, p_origem: origem });
+        try { localStorage.setItem("osg_aval_ult", String(Date.now())); } catch (e2) {}
+        fechar(); toast("Obrigado! Sua avaliação foi enviada.");
+      });
+    },
+  });
+}
+// depois de concluir algo: no máximo uma vez a cada 30 dias, um cartão discreto (não bloqueia nada)
+function talvezPedirAvaliacao() {
+  let ult = 0; try { ult = +localStorage.getItem("osg_aval_ult") || 0; } catch (e) { return; }
+  if (Date.now() - ult < 30 * 864e5 || $("#avPedido")) return;
+  try { localStorage.setItem("osg_aval_ult", String(Date.now())); } catch (e) {}
+  const d = document.createElement("div"); d.id = "avPedido"; d.className = "av-pedido";
+  d.innerHTML = `<b>Como está sendo usar o app?</b><div class="av-mini">${CARAS.map(([e], i) => `<button data-n="${i + 1}" aria-label="${CARAS[i][1]}">${e}</button>`).join("")}</div><button class="av-x" aria-label="Agora não">${ic("x")}</button>`;
+  document.body.append(d);
+  const sair = () => { d.classList.add("saindo"); setTimeout(() => d.remove(), 200); };
+  d.onclick = (e) => { if (e.target.closest(".av-x")) return sair(); const b = e.target.closest("[data-n]"); if (b) { sair(); folhaAvaliar(+b.dataset.n, "apos_concluir"); } };
+  setTimeout(() => d.isConnected && sair(), 15000);
+}
+async function convitesAvaliacao() {
+  if (!S.status?.pedir_avaliacao || S.conviteVisto) return;
+  const chave = "osg_convite_adiado_" + S.eu.id; let adiado = 0; try { adiado = +localStorage.getItem(chave) || 0; } catch (e) {}
+  if (Date.now() - adiado < 20 * 3600e3) return;
+  const { data: pedir, error } = await sb.rpc("devo_pedir_avaliacao"); if (error || !pedir) return;
+  S.conviteVisto = true;
+  const abrir = (tent = 0) => { if ($(".sheet-wrap")) return tent < 40 && setTimeout(() => abrir(tent + 1), 1500);   // espera a janela de avisos fechar
+    folha({ titulo: "Nos ajude a melhorar o app", sub: "Leva menos de 1 minuto",
+      corpo: `<p class="conv-txt">O app está sendo melhorado com base em quem usa no dia a dia. Como está sendo para você?</p>
+        <div class="av-caras" id="cvCaras">${CARAS.map(([e, r], i) => `<button data-n="${i + 1}"><span>${e}</span><small>${r}</small></button>`).join("")}</div>
+        <p class="muted" style="font-size:12px;margin:0">Depois você pode escrever uma sugestão e escolher enviar sem o seu nome.</p>`,
+      rodape: `<button class="btn" id="cvDepois">Agora não</button>`,
+      aoAbrir: (el, fechar) => {
+        $("#cvCaras", el).onclick = (e) => { const b = e.target.closest("[data-n]"); if (b) { fechar(); folhaAvaliar(+b.dataset.n, "pedido"); } };
+        $("#cvDepois", el).onclick = () => { try { localStorage.setItem(chave, String(Date.now())); } catch (e) {} fechar(); };
+      } }); };
+  setTimeout(abrir, 1800);
 }
 /* ---------------- avisos (pendências de cada perfil) ---------------- */
 async function pendencias() {
@@ -463,6 +536,10 @@ async function pendencias() {
       .or(`solicitante_id.eq.${S.eu.id},manutentor_id.eq.${S.eu.id}`).range(0, 99);
     (cc || []).filter((o) => o.cancelada_por !== S.eu.id).forEach((o) => itens.push({ os: o.id, tipo: "cancelada", titulo: `OS cancelada · ${osId(o.id)}`, quando: o.cancelada_em, o,
       texto: `${nomeU(o.cancelada_por)}: ${MOTIVO_CANC[o.cancel_motivo] || ""}${o.cancel_detalhe ? ` — ${o.cancel_detalhe}` : ""}` })); }
+  if (tem("admin")) {   // avaliações do app ainda não lidas
+    const { data: av, error: eAv } = await sb.from("app_avaliacoes").select("id").eq("lida", false).limit(99);
+    if (!eAv && av?.length) itens.push({ tipo: "avaliacao", titulo: `${av.length} ${av.length > 1 ? "avaliações novas" : "avaliação nova"} do app`, texto: "Veja as sugestões e problemas em Controles → Avaliações.", rota: "controles", aba: "ava", grupo: "av" + av.length });
+  }
   if (tem("admin")) {   // lembrete: backup com mais de 7 dias (ou nunca feito)
     const { data: bk, error: eBk } = await sb.from("backup_registro").select("feito_em").order("feito_em", { ascending: false }).limit(1);
     if (!eBk) {
@@ -493,7 +570,7 @@ async function atualizarBadgesAgora() {
   S.avisos = lst;
   const vis = lst.filter((x) => !x.visto), n = vis.length, urg = vis.some((x) => x.urg);
   const bn = $("#bellN"); if (bn) { bn.hidden = !n; bn.textContent = n > 99 ? "99+" : n; bn.classList.toggle("urg", urg); }
-  const b = $('[data-badge="inicio"]'); if (b) { const t = lst.filter((x) => x.acao).length; b.hidden = !t; b.textContent = t; }
+  const b = $('[data-badge="inicio"]'); if (b) { const t = lst.filter((x) => x.acao).length; b.hidden = !t; b.textContent = t; b.classList.toggle("urg", lst.some((x) => x.acao && x.urg)); }
   if (n && !S.avisou) { S.avisou = true; folhaAvisos(true); }
 }
 const TIPO_AV = { cancelada: ["x", "#8B8079", "Cancelada"], predial: ["home", "#8B6F47", "Serviço predial"], confirmar: ["checkc", "var(--s-aguardando)", "Confirmar"], direcionar: ["send", "var(--s-aberta)", "Direcionar"], devolvida: ["undo", "var(--s-pendente)", "Direcionar de novo"],
@@ -550,12 +627,14 @@ function folhaPerfil() {
       <div class="label">Notificações no celular</div>
       <div class="notif-st ${estadoNotif() === "ativa" ? "on" : ""}">${ic("bell")}<span>${{ ativa: "Ativas neste aparelho", desligada: "Desligadas", bloqueada: "Bloqueadas nas configurações do celular", instalar: "Instale o app na Tela de Início para ativar", "sem-suporte": "Este navegador não aceita notificações" }[estadoNotif()]}</span>
         <button class="btn btn-sm" id="btnNotif">${estadoNotif() === "ativa" ? "Ver" : "Ativar"}</button></div>
+      <button class="perfil-aval" id="btnAvaliar">${ic("star")}<span><b>Avaliar o app</b><small>Mande uma sugestão, um problema ou um elogio</small></span>${ic("right")}</button>
       <div class="label">O que você pode fazer</div><div class="checks">${S.eu.perfis.map((p) => `<label>${esc(PERFIS[p].nome)}<small>${PERFIS[p].faz}</small></label>`).join("")}</div>`,
     rodape: `<button class="btn" id="btnSenha">${ic("cog")}Alterar senha</button><button class="btn btn-primary" id="btnSair">${ic("logout")}Sair</button>`,
     aoAbrir: (el, fechar) => {
       $("#btnSair", el).onclick = async () => { fechar(); sair(); };
       $("#btnSenha", el).onclick = () => { fechar(); folhaSenha(); };
       $("#btnNotif", el).onclick = () => { fechar(); folhaNotificacoes("perfil"); };
+      $("#btnAvaliar", el).onclick = () => { fechar(); folhaAvaliar(); };
       const salvar = async (foto) => { await rpc("definir_foto", { p_foto: foto }); await carregarUsuarios(); fechar(); toast(foto ? "Foto atualizada." : "Foto removida."); recarregar(); };
       $("#rmFoto", el)?.addEventListener("click", () => salvar(null).catch((e) => toast(errMsg(e), true)));
       $("#fFoto", el).onchange = async (e) => {
@@ -623,11 +702,12 @@ function folha({ titulo, sub = "", corpo, rodape = "", tam = "", aoAbrir, aoFech
 }
 function sucesso({ titulo, texto, linhas = [], primario, secundario }) {
   folha({
-    titulo: "Pronto", corpo: `<div class="done"><div class="ck">${ic("check")}</div><h3>${titulo}</h3><p>${texto}</p>
+    titulo: "Pronto", corpo: `<div class="done">${/devolvida/.test(titulo) ? `<div class="ck">${ic("check")}</div>` : `<svg class="ck-anim" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28"/><path d="M20 33l8 8 16-17"/></svg>`}<h3>${titulo}</h3><p>${texto}</p>
       ${linhas.length ? `<dl class="review">${linhas.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : ""}</div>`,
     rodape: `${secundario ? `<button class="btn" id="sSec">${secundario.rot}</button>` : ""}<button class="btn btn-primary" id="sPri">${primario.rot}</button>`,
     aoAbrir: (el, fechar) => {
-      $("#sPri", el).onclick = () => { fechar(); primario.fn?.(); };
+      if (!/devolvida/.test(titulo)) try { navigator.vibrate?.(35); } catch (e) {}
+      $("#sPri", el).onclick = () => { fechar(); primario.fn?.(); if (!/devolvida/.test(titulo)) setTimeout(talvezPedirAvaliacao, 600); };
       if (secundario) $("#sSec", el).onclick = () => { fechar(); secundario.fn?.(); };
       $("#sPri", el).focus();
     },
@@ -654,7 +734,7 @@ function card(o, { acoes = false } = {}) {
   const emerg = o.prioridade === "EMERGENCIA" && o.status !== "CONCLUÍDA";
   const resp = o.manutentor_id && o.status !== "ABERTA" ? o.manutentor_id : o.solicitante_id;
   return `<article class="os${emerg ? " emerg" : ""}${S.sel === o.id ? " sel" : ""}" style="--pc:${PCOR[o.prioridade] || "var(--line)"}" data-os="${o.id}" tabindex="0">
-    <div class="os-top"><span class="os-id">${osId(o.id)}</span>${(o.status === "CANCELADA" ? "" : sev(o.prioridade))}${o.tipo === "PREVENTIVA" ? `<span class="tag-prev">${ic("shield")}Preventiva</span>` : ""}<span class="os-age${late ? " late" : ""}" title="Aberta em ${fmtDH(o.aberta_em)}">${idade(o.aberta_em)}</span></div>
+    <div class="os-top"><span class="os-id">${osId(o.id)}</span>${(o.status === "CANCELADA" ? "" : sev(o.prioridade))}${o.tipo === "PREVENTIVA" ? `<span class="tag-prev">${ic("shield")}Preventiva</span>` : ""}<span class="os-age${late ? " late" : ""}" title="Aberta em ${fmtDH(o.aberta_em)} · ${idade(o.aberta_em)}">${idadeCurta(o.aberta_em)}</span></div>
     <div class="os-title">${esc(o.descricao)}</div>
     <div class="os-meta"><span>${ic("pin")}${esc(nomeN(o.nucleo_id))} · ${localCurto(o.galpoes)}</span>${o.equipamento ? `<span>${ic(eqIcon(o.equipamento))}${esc(o.equipamento)}</span>` : ""}</div>
     <div class="os-foot">${stTag(o.status, o)}${o.predial && o.status !== "ABERTA" ? `<span class="who">${ic("home")}Predial</span>` : `<span class="who">${av(resp)}${esc(nomeU(resp).split(" ")[0])}</span>`}</div>
@@ -673,9 +753,13 @@ function ligarLista(el) {
   });
   el.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[data-os]")) abrirOS(+e.target.dataset.os); });
 }
-const secao = (tit, itens, { acoes = false, vazio = "Nada por aqui.", link = "" } = {}) => `<section class="section">
+const PRIO_POS = { EMERGENCIA: 0, ALTA: 1, MEDIA: 2, BAIXA: 3 };
+const porUrgencia = (a, b) => (PRIO_POS[a.prioridade] ?? 4) - (PRIO_POS[b.prioridade] ?? 4) || new Date(a.aberta_em) - new Date(b.aberta_em);
+const secao = (tit, itens, { acoes = false, vazio = "Nada por aqui.", link = "", max = 0, grupo = "" } = {}) => { const mostra = max ? itens.slice(0, max) : itens;
+  const mais = max && itens.length > max ? `<button class="ver-todas" ${grupo ? `data-grupo="${grupo}"` : 'data-ir="ordens"'}>Ver todas as ${itens.length} ${ic("right")}</button>` : "";
+  return `<section class="section">
   <div class="section-h"><h3>${tit}</h3><span class="count">${itens.length}</span>${link}</div>
-  ${itens.length ? `<div class="stack">${itens.map((o) => card(o, { acoes })).join("")}</div>` : `<div class="zero">${vazio}</div>`}</section>`;
+  ${itens.length ? `<div class="stack">${mostra.map((o) => card(o, { acoes })).join("")}</div>${mais}` : `<div class="zero">${ic("inbox")}<span>${vazio}</span></div>`}</section>`; };
 
 /* ---------------- Início ---------------- */
 async function viewInicio() {
@@ -689,28 +773,28 @@ async function viewInicio() {
 
   if (tem("tecnico")) {
     const { data } = await q().eq("solicitante_id", S.eu.id).in("status", ABERTOS).order("id", { ascending: false }).range(0, 199);
-    html += `<button class="cta-nova" id="ctaNova"><span class="ic">${ic("plus")}</span><span><b>Abrir nova OS</b><span>Granja, aviários, equipamento e o que precisa</span></span><span class="go">${ic("right")}</span></button>`;
+    if (!(matchMedia("(max-width: 860px)").matches && !tem("gestor"))) html += `<button class="cta-nova" id="ctaNova"><span class="ic">${ic("plus")}</span><span><b>Abrir nova OS</b><span>Granja, aviários, equipamento e o que precisa</span></span><span class="go">${ic("right")}</span></button>`;
     html += secao("Confirme o serviço", data.filter((o) => o.status === "AGUARDANDO CONFIRMAÇÃO"), { acoes: true, vazio: "Nenhum serviço esperando sua confirmação." });
-    html += secao("Suas OS em andamento", data.filter((o) => o.status !== "AGUARDANDO CONFIRMAÇÃO").slice(0, 8),
-      { vazio: "Você não tem OS em andamento.", link: `<a href="#" data-ir="ordens">Ver todas</a>` });
+    html += secao("Suas OS em andamento", data.filter((o) => o.status !== "AGUARDANDO CONFIRMAÇÃO").sort(porUrgencia),
+      { vazio: "Você não tem OS em andamento.", max: 5, grupo: "abertas" });
   }
   if (tem("gestor")) {
     const { data } = await q().in("status", ABERTOS).range(0, 999);
     const velhas = data.filter((o) => (Date.now() - new Date(o.aberta_em)) / 36e5 > 72);
-    const dir = data.filter((o) => ["ABERTA", "PENDENTE DE ATENDIMENTO"].includes(o.status)).sort((a, b) => a.id - b.id);
+    const dir = data.filter((o) => ["ABERTA", "PENDENTE DE ATENDIMENTO"].includes(o.status)).sort(porUrgencia);
     const emerg = data.filter((o) => o.prioridade === "EMERGENCIA" && ["DIRECIONADA", "EM ATENDIMENTO"].includes(o.status));
     const stat = (n, rot, c, g, hot) => `<button class="stat${hot ? " hot" : ""}" style="--c:${c}" data-grupo="${g}"><small><i></i>${rot}</small><b>${n}</b></button>`;
     html += `<div class="stats">
-      ${stat(dir.length, "A direcionar", "var(--s-aberta)", "classificar", dir.length > 0)}
+      ${stat(dir.length, "A direcionar", "var(--s-aberta)", "classificar", false)}
       ${stat(data.filter((o) => o.prioridade === "EMERGENCIA").length, "Emergências abertas", "var(--p-EMERGENCIA)", "emergencia", data.some((o) => o.prioridade === "EMERGENCIA"))}
       ${stat(data.filter((o) => o.status === "AGUARDANDO CONFIRMAÇÃO").length, "Esperando o técnico", "var(--s-aguardando)", "aguardando")}
       ${stat(velhas.length, "Abertas há +3 dias", "var(--s-pendente)", "abertas", velhas.length > 0)}</div>`;
     const conferir = data.filter((o) => o.status === "AGUARDANDO CONFIRMAÇÃO" && o.solicitante_id === S.eu.id);
-    html += `<button class="cta-nova" id="ctaPrev"><span class="ic">${ic("shield")}</span><span><b>Abrir OS preventiva</b><span>Aproveite quando a equipe estiver com tempo livre</span></span><span class="go">${ic("right")}</span></button>`;
     if (conferir.length) html += secao("Preventivas para conferir", conferir, { acoes: true });
-    html += secao("Para direcionar", dir, { acoes: true, vazio: "Tudo direcionado. Nenhuma OS esperando." });
-    if (emerg.length) html += secao("Emergências em andamento", emerg);
-    if (velhas.length) html += secao("Paradas há mais de 3 dias", velhas.filter((o) => !dir.includes(o)).slice(0, 10));
+    html += secao("Para direcionar", dir, { acoes: true, vazio: "Tudo direcionado. Nenhuma OS esperando.", max: 5, grupo: "classificar" });
+    if (emerg.length) html += secao("Emergências em andamento", emerg.sort(porUrgencia), { max: 5, grupo: "emergencia" });
+    if (velhas.length) html += secao("Paradas há mais de 3 dias", velhas.filter((o) => !dir.includes(o)).sort(porUrgencia), { max: 5, grupo: "abertas" });
+    html += `<button class="cta-linha" id="ctaPrev">${ic("shield")}<span><b>Abrir OS preventiva</b> · quando a equipe estiver com tempo livre</span>${ic("right")}</button>`;
   }
   if (tem("manutentor")) {
     const { data } = await q().eq("manutentor_id", S.eu.id).in("status", ["DIRECIONADA", "EM ATENDIMENTO"]).order("prioridade_ordem", { ascending: false }).order("id").range(0, 199);
@@ -724,8 +808,12 @@ async function viewInicio() {
   }
   if (tok !== S.tok) return;
   if (!S.avisos) await atualizarBadges();
-  const pend = (S.avisos || []).filter((x) => x.urg && x.os && !x.visto);
+  const ini1 = html.indexOf('<section'), fim1 = html.indexOf('<section', ini1 + 1);
+  const topo = ini1 < 0 ? "" : html.slice(ini1, fim1 < 0 ? undefined : fim1);
+  const pend = (S.avisos || []).filter((x) => x.urg && x.os && !x.visto && !topo.includes(`data-os="${x.os}"`));
   if (pend.length) html = html.replace('</h2></div>', `</h2></div><button class="alerta-emerg" id="verAvisos">${ic("alert")}<span><b>${pend.length} ${pend.length > 1 ? "avisos urgentes" : "aviso urgente"}</b><small>${esc(pend[0].titulo)}</small></span>${ic("right")}</button>`);
+  if (matchMedia("(max-width: 860px)").matches) { const h1 = $(".topbar h1"), hs = html.match(/<div class="hello"><small>(.*?)<\/small><h2>(.*?)<\/h2><\/div>/);
+    if (h1 && hs) { h1.innerHTML = `${hs[2]}<small>${hs[1]}</small>`; h1.classList.add("saud"); html = html.replace(hs[0], '<div class="hello curta"></div>'); } }
   $("#pl").innerHTML = html;
   $("#verAvisos")?.addEventListener("click", () => folhaAvisos());
   $("#ctaNova")?.addEventListener("click", () => novaOS());
@@ -765,8 +853,9 @@ async function viewOrdens() {
     </aside>
     <div class="pane-list">
       ${tem("tecnico") ? `<button class="btn btn-brand btn-block mob-only" id="btnNovaL" style="margin-bottom:12px">${ic("plus")}Abrir nova OS</button>` : ""}
+      <div class="fchips mob-only" id="chips"></div>
       <button class="mostrar" id="btnMostrar"><small>Mostrar</small><span id="mostrarRot"></span>${ic("right")}</button>
-      <div class="toolbar"><label class="search">${ic("search")}<input class="input" id="busca" placeholder="Buscar nº, serviço ou equipamento" value="${esc(L.q)}"></label>
+      <div class="toolbar"><label class="search">${ic("search")}<input class="input" id="busca" placeholder="Buscar nº, serviço ou equipamento" value="${esc(L.q)}"></label>${podeVerTudo() ? `<button class="btn filtrar mob-only" id="btnFiltrar">${ic("filter")}Filtrar<b id="nFiltros"></b></button>` : ""}
         ${podeVerTudo() ? `<select class="input" id="fPes"><option value="">Todos os funcionários</option>${[["manutentor", "m", "Manutentores"], ["tecnico", "t", "Técnicos (quem abriu)"]].map(([pf, k, rot]) => `<optgroup label="${rot}">${Object.values(S.usuarios).filter((u) => u.perfis.includes(pf) && !u.excluido_em).sort((a, b) => a.nome.localeCompare(b.nome)).map((u) => `<option value="${k}:${u.id}" ${L.pes === `${k}:${u.id}` ? "selected" : ""}>${esc(u.nome)}</option>`).join("")}</optgroup>`).join("")}</select>` : ""}
         ${podeVerTudo() ? `<select class="input" id="fNuc"><option value="">Todas as granjas</option>${S.nucleos.map((n) => `<option value="${n.id}" ${+L.nuc === n.id ? "selected" : ""}>${esc(n.nome)}</option>`).join("")}</select>` : ""}</div>
       <div id="res" class="stack"><div class="skel"></div><div class="skel"></div></div>
@@ -777,7 +866,19 @@ async function viewOrdens() {
   const escopo = (q) => { if (!podeVerTudo()) q = tem("tecnico") ? q.eq("solicitante_id", S.eu.id) : q.eq("manutentor_id", S.eu.id);
     if (podeVerTudo() && L.pes) { const [k, uid] = L.pes.split(":"); q = q.eq(k === "m" ? "manutentor_id" : "solicitante_id", uid); }
     return L.nuc ? q.eq("nucleo_id", +L.nuc) : q; };
-  const pintarRot = () => { const g = rotG(); $("#mostrarRot").innerHTML = `${ic(g[2])}${g[1]}${cont[g[0]] != null ? `<b>${cont[g[0]]}</b>` : ""}`; };
+  // celular: os 5 filtros principais em botões; o resto fica em "Mais"
+  const PRINC = ["abertas", "classificar", "emergencia", "atendimento", "aguardando"];
+  const pintarChips = () => { const gs = GRUPOS(), vis = gs.filter((g) => PRINC.includes(g[0]) || g[0] === L.grupo), resto = gs.filter((g) => !vis.includes(g));
+    const curto = { aguardando: "Aguardando", atendimento: "Atendimento", classificar: "A direcionar" };
+    $("#chips").innerHTML = vis.map(([k, r]) => `<button data-g="${k}" aria-pressed="${k === L.grupo}">${curto[k] || r}<b data-c="${k}">${cont[k] ?? ""}</b></button>`).join("")
+      + (resto.length ? `<button id="chipMais">Mais${ic("down")}</button>` : "");
+    sombraChips();
+    const n = (L.pes ? 1 : 0) + (L.nuc ? 1 : 0), nb = $("#nFiltros"); if (nb) { nb.textContent = n || ""; $("#btnFiltrar").classList.toggle("on", !!n); } };
+  // fileira que rola de lado: esmaece a borda onde tem mais botões escondidos
+  const sombraChips = () => { const c = $("#chips"); if (!c) return; const fim = c.scrollLeft + c.clientWidth >= c.scrollWidth - 4;
+    c.classList.toggle("tem-dir", !fim); c.classList.toggle("tem-esq", c.scrollLeft > 4); };
+  $("#chips").addEventListener("scroll", sombraChips, { passive: true });
+  const pintarRot = () => { pintarChips(); const g = rotG(); $("#mostrarRot").innerHTML = `${ic(g[2])}${g[1]}${cont[g[0]] != null ? `<b>${cont[g[0]]}</b>` : ""}`; };
   async function contar() {
     // o banco devolve só os totais por status e classificação (poucas linhas, mesmo com milhares de OS)
     const [pk, pu] = (L.pes || ":").split(":");
@@ -785,7 +886,7 @@ async function viewOrdens() {
       p_solicitante: !podeVerTudo() && tem("tecnico") ? S.eu.id : pk === "t" ? pu : null, p_manutentor: !podeVerTudo() && !tem("tecnico") ? S.eu.id : pk === "m" ? pu : null });
     if (tok !== S.tok || !data) return;
     cont = Object.fromEntries(GRUPOS().map((g) => [g[0], data.filter((x) => g[4](x)).reduce((a2, x) => a2 + Number(x.qtd), 0)]));
-    $$("#folders [data-c]").forEach((b) => (b.textContent = cont[b.dataset.c]));
+    $$("#folders [data-c], #chips [data-c]").forEach((b) => (b.textContent = cont[b.dataset.c]));
     pintarRot();
   }
   async function buscar() {
@@ -799,8 +900,16 @@ async function viewOrdens() {
     $("#res").innerHTML = data.length ? data.slice(0, limite).map((o) => card(o)).join("") : `<div class="zero">Nenhuma OS encontrada com esses filtros.</div>`;
     $("#mais").hidden = data.length <= limite;
   }
-  const escolher = (k) => { L.grupo = k; $$("#folders button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.g === k)); pintarRot(); limite = 30; buscar(); };
+  const escolher = (k) => { L.grupo = k; $$("#chips button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.g === k)); $(`#chips [data-g="${k}"]`)?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" }); $$("#folders button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.g === k)); pintarRot(); limite = 30; buscar(); };
   $("#folders").onclick = (e) => { const b = e.target.closest("[data-g]"); if (b) escolher(b.dataset.g); };
+  $("#chips").onclick = (e) => { if (e.target.closest("#chipMais")) return $("#btnMostrar").onclick(); const b = e.target.closest("[data-g]"); if (b) escolher(b.dataset.g); };
+  $("#btnFiltrar")?.addEventListener("click", () => folha({ titulo: "Filtrar", corpo: `<div class="filtrar-f"><label class="field"><span>Funcionário</span></label><label class="field"><span>Granja</span></label></div>`,
+    rodape: `<button class="btn" id="fLimpar">Limpar</button><button class="btn btn-primary" id="fAplicar">Aplicar</button>`,
+    aoAbrir: (el, fechar) => { const [lp, ln] = $$(".filtrar-f .field", el); const cp = $("#fPes").cloneNode(true), cn = $("#fNuc").cloneNode(true); cp.id = "ffPes"; cn.id = "ffNuc";
+      cp.value = L.pes || ""; cn.value = L.nuc || ""; lp.append(cp); ln.append(cn);
+      $("#fLimpar", el).onclick = () => { cp.value = ""; cn.value = ""; };
+      $("#fAplicar", el).onclick = () => { L.pes = cp.value; L.nuc = cn.value; $("#fPes").value = L.pes; $("#fNuc").value = L.nuc; fechar(); pintarChips(); contar(); buscar(); }; } }));
+  requestAnimationFrame(() => $("#chips [aria-pressed=true]")?.scrollIntoView({ inline: "center", block: "nearest" }));
   // celular e telas menores: lista vertical em folha
   $("#btnMostrar").onclick = () => folha({ titulo: "Mostrar", corpo: `<div class="folders-v">${GRUPOS().map(([k, r, i]) =>
       `<button data-g="${k}" aria-pressed="${k === L.grupo}">${ic(i)}<span>${r}</span><b>${cont[k] ?? ""}</b>${k === L.grupo ? ic("check") : ""}</button>`).join("")}</div>`,
@@ -967,7 +1076,7 @@ async function executar(acao, id, btn) {
   const { data: o, error } = await sb.from("ordens_servico").select("*").eq("id", id).single();
   if (error) return toast(errMsg(error), true);
   const resumo = [["OS", `<span class="mono">${osId(o.id)}</span>`], ["Serviço", esc(o.descricao)], ["Onde", `${esc(nomeN(o.nucleo_id))} · ${local(o.galpoes)}`]];
-  const fim = (titulo, texto, linhas) => { fecharPagina(); recarregar(); sucesso({ titulo, texto, linhas,
+  const fim = (titulo, texto, linhas) => { fecharPagina(); S.avisos = null; recarregar(); sucesso({ titulo, texto, linhas,
     primario: { rot: "Concluir", fn: () => {} }, secundario: { rot: "Ver a OS", fn: () => abrirOS(o.id) } }); };
   if (acao === "iniciar") return folhaIniciar(o);
   if (acao === "cancelar") return folhaCancelar(o);
@@ -1667,7 +1776,7 @@ function resumoJornada(j) {
 function viewHorarios() {
   const pessoas = Object.values(S.usuarios).filter((u) => u.ativo && !u.excluido_em).sort((a, b) => a.nome.localeCompare(b.nome)), P0 = S.jornadaPadrao || JORNADA_PADRAO, h0 = horasSemana(P0);
   $("#view").innerHTML = `<div class="content">
-    <div class="seg" id="cAba">${[["mat", "Materiais dos carros"], ["jor", "Jornada e pausas"], ["hor", "Horários"], ["sis", "Sistema"]].map(([k, r]) => `<button data-a="${k}" aria-pressed="${k === "hor"}">${r}</button>`).join("")}</div>
+    ${abasCtl("hor")}
     <section class="card hor-padrao"><div class="hor-h"><div><h3>${ic("clock")} Expediente padrão da empresa</h3><p class="muted">Vale para todos que não têm horário próprio. Usado para medir os tempos em <b>horas úteis</b>.</p></div>
       <button class="btn" data-ed="padrao">Editar padrão</button></div>
       <div class="hor-res"><b>${resumoJornada(P0)}</b><span class="hor-tot ${Math.abs(h0 - 44) > 0.01 ? "dif" : "ok"}">${h0.toLocaleString("pt-BR")} h por semana</span></div>
@@ -2354,13 +2463,51 @@ function filtroPeriodoHTML(p) {
 }
 const lerPeriodo = (p) => faixaPeriodo($(`#${p}Per`).value, $(`#${p}De`).value, $(`#${p}Ate`).value);
 
+const abasCtl = (sel) => `<div class="seg" id="cAba">${[["mat", "Materiais dos carros"], ["jor", "Jornada e pausas"], ["hor", "Horários"], ["sis", "Sistema"], ...(tem("admin") ? [["ava", "Avaliações"]] : [])]
+  .map(([k, r]) => `<button data-a="${k}" aria-pressed="${k === sel}">${r}${k === "ava" ? `<b class="ava-n" id="avaN" hidden></b>` : ""}</button>`).join("")}</div>`;
+/* ---------------- avaliações do app (admin) ---------------- */
+async function viewAvaliacoes() {
+  S.abaCtl = "ava"; const F = (S.avaF ||= { tipo: "", so: "" });
+  $("#view").innerHTML = `<div class="content">${abasCtl("ava")}<div id="avaOut"><div class="skel"></div></div></div>`;
+  $("#cAba").onclick = (e) => { const b = e.target.closest("[data-a]"); if (b) viewControles(b.dataset.a); };
+  const { data, error } = await sb.from("app_avaliacoes").select("*").order("criado_em", { ascending: false }).limit(500);
+  if (error) { $("#avaOut").innerHTML = `<div class="note"><b>Falta instalar a atualização do banco.</b> Rode o arquivo <b>17_aviso_e_avaliacao.sql</b> no SQL Editor do Supabase (uma vez).</div>`; return; }
+  const todas = data || [], novas = todas.filter((a) => !a.lida).length, media = todas.length ? todas.reduce((t, a) => t + a.nota, 0) / todas.length : 0;
+  const d30 = todas.filter((a) => Date.now() - new Date(a.criado_em) < 30 * 864e5);
+  const cont = (t) => todas.filter((a) => a.tipo === t).length;
+  const pl = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  const TIPO = { SUGESTAO: ["Sugestão", "s"], PROBLEMA: ["Problema", "p"], ELOGIO: ["Elogio", "e"] };
+  const lst = todas.filter((a) => (!F.tipo || a.tipo === F.tipo) && (!F.so || !a.lida));
+  $("#avaOut").innerHTML = `
+    <div class="ctl-res">
+      <div><small>Nota média</small><b>${todas.length ? media.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : "—"} <span class="ava-cara">${todas.length ? CARAS[Math.round(media) - 1][0] : ""}</span></b><span>de 5 · ${todas.length} avaliação(ões)</span></div>
+      <div><small>Últimos 30 dias</small><b>${d30.length}</b><span>${d30.length ? "média " + (d30.reduce((t, a) => t + a.nota, 0) / d30.length).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : "nenhuma ainda"}</span></div>
+      <div><small>Não lidas</small><b class="${novas ? "hot" : ""}">${novas}</b><span>${novas ? "marque como lida ao tratar" : "tudo em dia"}</span></div>
+      <div><small>Por tipo</small><b style="font-size:15px;line-height:1.5">${pl(cont("SUGESTAO"), "sugestão", "sugestões")}<br>${pl(cont("PROBLEMA"), "problema", "problemas")} · ${pl(cont("ELOGIO"), "elogio", "elogios")}</b></div>
+    </div>
+    <div class="ava-bar"><div class="seg" id="avaTipo" style="margin:0">${[["", "Todas"], ["SUGESTAO", "Sugestões"], ["PROBLEMA", "Problemas"], ["ELOGIO", "Elogios"]].map(([k, r]) => `<button data-t="${k}" aria-pressed="${F.tipo === k}">${r}</button>`).join("")}</div>
+      <label class="av-anon" style="margin:0"><input type="checkbox" id="avaSo" ${F.so ? "checked" : ""}><span>Só não lidas</span></label><div class="grow"></div>
+      ${novas ? `<button class="btn btn-sm" id="avaTodas">${ic("check")}Marcar todas como lidas</button>` : ""}</div>
+    ${lst.length ? `<div class="ava-lista">${lst.map((a) => `<article class="ava ${a.lida ? "" : "nova"}">
+        <div class="ava-n5" title="${CARAS[a.nota - 1][1]}">${CARAS[a.nota - 1][0]}<small>${a.nota}/5</small></div>
+        <div class="ava-c"><div class="ava-h"><span class="ava-t ${TIPO[a.tipo][1]}">${TIPO[a.tipo][0]}</span><b>${a.usuario_id ? esc(nomeU(a.usuario_id)) : "Anônimo"}</b>
+          ${a.perfil ? `<small>${esc(a.perfil.split(",").map((p) => PERFIS[p]?.nome || p).join(" · "))}</small>` : ""}<small>· ${fmtDH(a.criado_em)}${a.origem === "apos_concluir" ? " · depois de concluir" : ""}${a.versao ? " · v" + esc(a.versao) : ""}</small></div>
+          <p>${a.texto ? esc(a.texto) : `<span class="muted">Sem comentário, só a nota.</span>`}</p></div>
+        <button class="btn btn-sm ${a.lida ? "btn-ghost" : ""}" data-lida="${a.id}" data-v="${!a.lida}">${a.lida ? "Marcar não lida" : `${ic("check")}Lida`}</button></article>`).join("")}</div>`
+      : `<div class="zero">${ic("inbox")}<span>${todas.length ? "Nenhuma avaliação com esse filtro." : "Ainda não chegou nenhuma avaliação. Elas aparecem aqui quando alguém usar “Avaliar o app”."}</span></div>`}`;
+  $("#avaTipo").onclick = (e) => { const b = e.target.closest("[data-t]"); if (b) { F.tipo = b.dataset.t; viewAvaliacoes(); } };
+  $("#avaSo").onchange = (e) => { F.so = e.target.checked ? "1" : ""; viewAvaliacoes(); };
+  $("#avaTodas")?.addEventListener("click", (e) => busy(e.currentTarget, async () => { await rpc("marcar_avaliacao_lida", { p_id: null, p_lida: true }); atualizarBadges(true); viewAvaliacoes(); }));
+  $$("[data-lida]").forEach((b) => (b.onclick = () => busy(b, async () => { await rpc("marcar_avaliacao_lida", { p_id: +b.dataset.lida, p_lida: b.dataset.v === "true" }); atualizarBadges(true); viewAvaliacoes(); })));
+}
 function viewControles(aba = S.abaCtl || "mat") {
   S.abaCtl = aba;
   if (aba === "hor") return viewHorarios();
+  if (aba === "ava") return viewAvaliacoes();
   const mnts = Object.values(S.usuarios).filter((u) => u.perfis.includes("manutentor")).sort((a, b) => a.nome.localeCompare(b.nome));
   const optM = `<option value="">Todos</option>${mnts.map((u) => `<option value="${u.id}">${esc(u.nome)}${u.excluido_em ? " (excluído)" : !u.ativo ? " (bloqueado)" : ""}</option>`).join("")}`;
   $("#view").innerHTML = `<div class="content">
-    <div class="seg" id="cAba">${[["mat", "Materiais dos carros", "box"], ["jor", "Jornada e pausas", "clock"], ["hor", "Horários", "clock"], ["sis", "Sistema", "cog"]].map(([k, r, i]) => `<button data-a="${k}" aria-pressed="${k === aba}">${r}</button>`).join("")}</div>
+    ${abasCtl(aba)}
     ${aba === "sis" ? `<div id="sisOut"><div class="skel"></div></div>` : aba === "mat" ? `
     <section class="card rel-filtros"><div class="rf-grid">
       ${filtroPeriodoHTML("m")}
@@ -2601,7 +2748,34 @@ async function sistemaDesenhar() {
       <div class="bkp-st ${ns.ativo ? "ok" : "ruim"}">${ic(ns.ativo ? "check" : "alert")}<div><b>${ns.ativo ? "Envio ligado" : "Envio desligado"}</b><small>${ns.pessoas} pessoa(s) com notificação ativa · ${ns.aparelhos} aparelho(s) · ${ns.enviados_7d} aviso(s) nos últimos 7 dias</small></div></div>
       <div class="acoes"><button class="btn ${ns.ativo ? "" : "btn-primary"}" id="nLigar">${ns.ativo ? "Desligar envio" : `${ic("bell")}Ligar envio de notificações`}</button></div>
       ${ns.ativo ? "" : `<p class="muted" style="font-size:12.5px">Antes de ligar, publique a função <b>notificar</b> no Supabase (Edge Functions). Depois de ligado, cada pessoa ativa no próprio celular.</p>`}</section>`;
-  $("#sisOut").innerHTML = cardNotif + cardBackup + cardManut;
+  const temAviso = "aviso_ativo" in st, avOn = !!st.aviso_ativo;
+  const cardAviso = `<section class="card" style="max-width:720px;margin-bottom:14px"><div class="bkp-h"><span class="kpi-ic" style="--kc:#2F6BD9">${ic("info")}</span><div><h3>Aviso no app</h3>
+      <p class="muted">Uma faixa fina no topo do app, para todos os usuários. Não bloqueia ninguém. Ex.: “O app está passando por ajustes, mas o uso está normal.”</p></div></div>
+    ${temAviso ? `<div class="bkp-st ${avOn ? "ok" : ""}">${ic(avOn ? "check" : "info")}<div><b>${avOn ? "Aviso ligado" : "Aviso desligado"}</b><small>${avOn && st.aviso_em ? "Ligado em " + fmtDH(st.aviso_em) : "Ninguém está vendo a faixa."}</small></div></div>
+    <label class="field"><span>Mensagem <em>(até 200 caracteres)</em></span><textarea class="input" id="avTexto" rows="2" maxlength="200" placeholder="O app está passando por alguns ajustes, mas o uso está normal. Não se preocupe!">${esc(st.aviso_texto || "")}</textarea></label>
+    <div class="seg" id="avTom" style="margin:0 0 12px">${[["info", "Informativo (cinza)"], ["atencao", "Atenção (amarelo)"]].map(([k, r]) => `<button data-t="${k}" aria-pressed="${(st.aviso_tom || "info") === k}">${r}</button>`).join("")}</div>
+    <div class="acoes"><button class="btn ${avOn ? "" : "btn-primary"}" id="avLigar">${avOn ? "Desligar aviso" : "Ligar aviso"}</button>${avOn ? `<button class="btn" id="avSalvar">Salvar mensagem</button>` : ""}</div>`
+    : `<div class="note"><b>Falta instalar a atualização do banco.</b> Rode o arquivo <b>17_aviso_e_avaliacao.sql</b> no SQL Editor do Supabase (uma vez).</div>`}</section>`;
+  let cardPedido = "";
+  if ("pedir_avaliacao" in st) { const pOn = !!st.pedir_avaliacao; const { data: rp } = await sb.rpc("resumo_pedido_avaliacao");
+    cardPedido = `<section class="card" style="max-width:720px;margin-bottom:14px"><div class="bkp-h"><span class="kpi-ic" style="--kc:#C99A00">${ic("star")}</span><div><h3>Pedir avaliação do app</h3>
+      <p class="muted">Ligado, quem ainda não avaliou vê um convite ao abrir o app (no máximo 1 vez por dia, até avaliar). Use depois de uma atualização para saber o que o pessoal achou.</p></div></div>
+      <div class="bkp-st ${pOn ? "ok" : ""}">${ic(pOn ? "check" : "info")}<div><b>${pOn ? "Pedido ligado" : "Pedido desligado"}</b><small>${pOn && st.pedir_avaliacao_desde ? `Desde ${fmtDH(st.pedir_avaliacao_desde)} · ${rp ? `${rp.responderam} de ${rp.pessoas} pessoas já responderam` : ""}` : "Ninguém está recebendo o convite. A opção “Avaliar o app” no perfil continua sempre disponível."}</small></div></div>
+      ${pOn && rp ? `<div class="pd-bar"><i style="width:${Math.round((rp.responderam / Math.max(1, rp.pessoas)) * 100)}%"></i></div>` : ""}
+      <div class="acoes"><button class="btn ${pOn ? "" : "btn-primary"}" id="pdLigar">${pOn ? "Desligar pedido" : `${ic("star")}Pedir avaliação a todos`}</button><button class="btn" id="pdVer">Ver avaliações</button></div>
+      ${pOn ? "" : `<p class="muted" style="font-size:12px">Ao ligar de novo, o convite volta para todos, mesmo quem já avaliou antes.</p>`}</section>`; }
+  $("#sisOut").innerHTML = cardAviso + cardPedido + cardNotif + cardBackup + cardManut;
+  $("#pdLigar")?.addEventListener("click", (e) => busy(e.currentTarget, async () => { const lig = !S.status.pedir_avaliacao; await rpc("definir_pedido_avaliacao", { p_ativo: lig });
+    S.status = await statusSistema(); toast(lig ? "Pedido ligado. Quem ainda não avaliou vai ver o convite ao abrir o app." : "Pedido desligado."); sistemaDesenhar(); }));
+  $("#pdVer")?.addEventListener("click", () => viewControles("ava"));
+  if (temAviso) {
+    let tom = st.aviso_tom || "info";
+    $("#avTom").onclick = (e) => { const b = e.target.closest("[data-t]"); if (!b) return; tom = b.dataset.t; $$("#avTom button").forEach((x) => x.setAttribute("aria-pressed", x === b)); };
+    const gravar = (ligar) => async () => { await rpc("definir_aviso", { p_ativo: ligar, p_texto: $("#avTexto").value, p_tom: tom }); S.status = await statusSistema(); pintarAvisoApp();
+      toast(ligar ? "Aviso ligado. Todos veem a faixa em até 1 minuto." : "Aviso desligado."); sistemaDesenhar(); };
+    $("#avLigar").onclick = (e) => busy(e.currentTarget, gravar(!avOn));
+    $("#avSalvar")?.addEventListener("click", (e) => busy(e.currentTarget, gravar(true)));
+  }
   $("#nLigar")?.addEventListener("click", (e) => busy(e.currentTarget, async () => {
     if (ns.ativo) { await rpc("configurar_notificacoes", { p_url: ns.funcao_url, p_ativo: false }); toast("Envio de notificações desligado."); return sistemaDesenhar(); }
     await rpc("configurar_notificacoes", { p_url: `${C.SUPABASE_URL}/functions/v1/notificar`, p_ativo: true });
