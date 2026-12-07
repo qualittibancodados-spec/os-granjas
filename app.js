@@ -5,7 +5,7 @@
    ===================================================================== */
 "use strict";
 const C = window.CONFIG;
-const VERSAO = "9.8";
+const VERSAO = "9.9";
 // Toda chamada ao servidor tem prazo: com sinal fraco, em vez de ficar "carregando" para sempre, avisa e deixa tentar de novo
 function fetchComPrazo(url, opts = {}) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
@@ -38,6 +38,7 @@ const P = {
   checkc: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
   alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"/>',
   hourglass: '<path d="M6 3h12M6 21h12M7 3c0 5 10 6 10 9s-10 4-10 9M17 3c0 5-10 6-10 9"/>',
+  wifi: '<path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/>',
   star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
@@ -375,6 +376,33 @@ addEventListener("unhandledrejection", (e) => relatarErro(e.reason));
 async function sair(msg) { clearInterval(vigiarAcesso.t); S.eu = null; S.avisou = false; S.avisos = null; badgesEm = 0; $$(".sheet-wrap, .page").forEach((x) => x.remove()); await sb.auth.signOut(); telaLogin(msg); }
 // a rolagem acontece dentro do app (não na página), o que mantém a barra inferior no lugar no iOS e no Android
 const rolagem = () => $(".main") || document.scrollingElement;
+// carregando: barra fina no topo enquanto houver esqueleto na tela; mensagem depois de 3 s e 10 s
+(function indicadorCarga() {
+  let ini = 0, t3, t10;
+  const barra = Object.assign(document.createElement("div"), { id: "cargaBarra", hidden: true }); document.body.append(barra);
+  const msg = (txt, retry) => { const alvo = document.querySelector(".skel"); if (!alvo) return; let m = document.getElementById("cargaMsg");
+    if (!m) { m = document.createElement("div"); m.id = "cargaMsg"; } alvo.parentElement.insertBefore(m, alvo);
+    m.className = retry ? "lento" : ""; m.innerHTML = `${ic(retry ? "wifi" : "refresh")}<span>${txt}</span>${retry ? `<button class="btn btn-sm">Tentar de novo</button>` : ""}`;
+    if (retry) m.querySelector("button").onclick = () => recarregar(); };
+  const checar = () => { const carregando = !!document.querySelector(".skel, .carregando");
+    if (carregando && !ini) { ini = Date.now(); barra.hidden = false; barra.className = "on";
+      t3 = setTimeout(() => msg("Carregando as informações…"), 3000);
+      t10 = setTimeout(() => msg("Conexão lenta. Continuamos tentando…", true), 10000); }
+    if (!carregando && ini) { ini = 0; clearTimeout(t3); clearTimeout(t10); barra.className = "fim"; setTimeout(() => { if (!ini) barra.hidden = true; }, 350); document.getElementById("cargaMsg")?.remove(); } };
+  new MutationObserver(() => requestAnimationFrame(checar)).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+})();
+// celular: puxar a tela para baixo (no topo) atualiza
+(function puxarParaAtualizar() {
+  let y0 = null, dy = 0, ind = null;
+  const alvo = (e) => e.target.closest?.(".main") && !document.querySelector(".sheet-wrap, .page");
+  addEventListener("touchstart", (e) => { if (!S.eu || !isMob() || !alvo(e) || rolagem().scrollTop > 0) return; y0 = e.touches[0].clientY; dy = 0; }, { passive: true });
+  addEventListener("touchmove", (e) => { if (y0 == null) return; dy = e.touches[0].clientY - y0; if (dy < 8) return;
+    ind ??= Object.assign(document.createElement("div"), { className: "ptr", innerHTML: `${ic("refresh")}<span></span>` }); if (!ind.isConnected) document.body.append(ind);
+    const p = Math.min(1, dy / 90); ind.style.setProperty("--p", p); ind.classList.toggle("pronto", p >= 1);
+    ind.querySelector("span").textContent = p >= 1 ? "Solte para atualizar" : S.atualizadoEm ? `Atualizado às ${new Date(S.atualizadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "Puxe para atualizar"; }, { passive: true });
+  addEventListener("touchend", () => { if (y0 == null) return; const ok = dy >= 90; y0 = null;
+    if (!ind?.isConnected) return; if (ok) { ind.classList.add("girando"); ind.querySelector("span").textContent = "Atualizando…"; Promise.resolve(recarregar()).finally(() => setTimeout(() => ind.remove(), 500)); } else ind.remove(); });
+})();
 
 /* ---------------- navegação ---------------- */
 function rotas() {
@@ -1224,10 +1252,13 @@ const secao = (tit, itens, { acoes = false, vazio = "Nada por aqui.", link = "",
   ${itens.length ? `<div class="stack">${mostra.map((o) => card(o, { acoes })).join("")}</div>${mais}` : `<div class="zero">${ic("inbox")}<span>${vazio}</span></div>`}</section>`; };
 
 /* ---------------- Início ---------------- */
+const chaveIni = () => "osg_ini_" + (S.eu?.id || "");
 async function viewInicio() {
   const tok = S.tok;
   $("#view").innerHTML = `<div class="split"><div class="pane-list" id="pl"><div class="stack"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
     <div class="pane-detail" id="pd">${vazioDetalhe()}</div></div>`;
+  if (isMob()) { try { const c = JSON.parse(localStorage.getItem(chaveIni()) || "null");   // celular: mostra na hora a última tela (sem ações) enquanto busca a nova
+    if (c && Date.now() - c.em < 12 * 3600e3) { $("#pl").innerHTML = c.html; $("#pl").classList.add("pl-cache"); $("#pl").insertAdjacentHTML("afterbegin", `<div class="cache-tag">${ic("refresh")}Atualizando… (mostrando ${new Date(c.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })})</div>`); } } catch (e) {} }
   const h = new Date().toLocaleString("pt-BR", { timeZone: TZ, hour: "numeric", hour12: false });
   const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, weekday: "long", day: "numeric", month: "long" }).format(new Date());
   let html = `<div class="hello"><small>${dia[0].toUpperCase() + dia.slice(1)}</small><h2>${+h < 12 ? "Bom dia" : +h < 18 ? "Boa tarde" : "Boa noite"}, ${esc(S.eu.nome.split(" ")[0])}</h2></div>`;
@@ -1276,7 +1307,9 @@ async function viewInicio() {
   if (pend.length) html = html.replace('</h2></div>', `</h2></div><button class="alerta-emerg" id="verAvisos">${ic("alert")}<span><b>${pend.length} ${pend.length > 1 ? "avisos urgentes" : "aviso urgente"}</b><small>${esc(pend[0].titulo)}</small></span>${ic("right")}</button>`);
   if (matchMedia("(max-width: 860px)").matches) { const h1 = $(".topbar h1"), hs = html.match(/<div class="hello"><small>(.*?)<\/small><h2>(.*?)<\/h2><\/div>/);
     if (h1 && hs) { h1.innerHTML = `${hs[2]}<small>${hs[1]}</small>`; h1.classList.add("saud"); html = html.replace(hs[0], '<div class="hello curta"></div>'); } }
-  $("#pl").innerHTML = html;
+  $("#pl").innerHTML = html; $("#pl").classList.remove("pl-cache");
+  if (isMob()) try { if (html.length < 250000) localStorage.setItem(chaveIni(), JSON.stringify({ em: Date.now(), html })); } catch (e) {}
+  S.atualizadoEm = Date.now();
   $("#verAvisos")?.addEventListener("click", () => folhaAvisos());
   $("#ctaNova")?.addEventListener("click", () => novaOS());
   $("#ctaPrev")?.addEventListener("click", () => novaOS(true));
@@ -1353,10 +1386,12 @@ async function viewOrdens() {
   }
   async function buscar() {
     // só a página visível vem do banco; a busca também é feita no banco
+    $("#res")?.classList.add("carregando");
     let q = rotG()[3](escopo(sb.from("ordens_servico").select(CAMPOS)));
     const t = L.q.trim().replace(/[%*,()]/g, " ").trim(), num = t.toLowerCase().replace(/^os-?0*/, "");
     if (t) q = /^\d+$/.test(num) ? q.eq("id", +num) : q.or(`descricao.ilike.*${t}*,equipamento.ilike.*${t}*`);
     const { data, error } = await q.order("id", { ascending: false }).range(0, limite);
+    $("#res")?.classList.remove("carregando");
     if (tok !== S.tok) return;
     if (error) return toast(errMsg(error), true);
     const dsk = ehDesk(); $("#res").classList.toggle("tabela", dsk && data.length > 0);
