@@ -5,7 +5,7 @@
    ===================================================================== */
 "use strict";
 const C = window.CONFIG;
-const VERSAO = "9.9.1";
+const VERSAO = "9.9.2";
 // Toda chamada ao servidor tem prazo: com sinal fraco, em vez de ficar "carregando" para sempre, avisa e deixa tentar de novo
 function fetchComPrazo(url, opts = {}) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
@@ -1839,12 +1839,16 @@ function novaOS(prev = false) {
       corpo.innerHTML = `${prev ? `<div class="note" style="margin-bottom:12px"><b>Preventiva:</b> entra na fila do manutentor <b>depois das corretivas</b> e, ao ser finalizada, <b>volta para você conferir</b>.</div>
         <div class="label">Direcionar para <span class="muted" style="font-weight:400">— opcional; quem está com menos OS aparece primeiro</span></div>
         <div class="people" id="pMnt"><button type="button" class="person" data-u="" aria-checked="${!D.mnt}"><span class="avatar" style="background:var(--surface-2);color:var(--ink-2)">${ic("clock")}</span><span><b>Direcionar depois</b><small>Fica em “A direcionar”</small></span></button>
-        ${mnts.map((u) => `<button type="button" class="person" data-u="${u.id}" aria-checked="${D.mnt === u.id}">${av(u.id)}<span><b>${esc(u.nome)}</b><small>${carga ? `${carga[u.id] || 0} OS em mãos` : "…"}</small></span></button>`).join("")}</div>` : `<p class="muted" style="margin-bottom:12px">Confira antes de enviar. O gestor de manutenção vai classificar e direcionar.</p>`}
+        ${mnts.map((u) => `<button type="button" class="person" data-u="${u.id}" aria-checked="${D.mnt === u.id}">${av(u.id)}<span><b>${esc(u.nome)}</b><small>${carga ? `${carga[u.id] || 0} OS em mãos` : "…"}</small></span></button>`).join("")}
+        <button type="button" class="person predial" data-u="PREDIAL" aria-checked="${D.mnt === "PREDIAL"}"><span class="av-pred">${ic("home")}</span><span><b>Serviço predial</b><small>Pedreiro · sem app: você confirma a conclusão</small></span></button></div>
+        <label class="field" id="pObsF" ${D.mnt === "PREDIAL" ? "" : "hidden"} style="margin-top:10px"><span>Quem vai fazer? <em>(opcional)</em></span><input class="input" id="pObs" maxlength="80" placeholder="Ex.: Pedreiro Zé, Empreiteira Silva" value="${esc(D.pObs || "")}"></label>` : `<p class="muted" style="margin-bottom:12px">Confira antes de enviar. O gestor de manutenção vai classificar e direcionar.</p>`}
         <dl class="review"><div><dt>Granja</dt><dd>${esc(nomeN(D.nuc))}</dd></div><div><dt>Local</dt><dd>${D.toda ? "Toda a granja" : local([...D.av])}</dd></div>
         <div><dt>Equipamento</dt><dd>${esc(D.eq)}</dd></div><div><dt>O que precisa</dt><dd>${esc(D.desc)}</dd></div></dl>
         <p style="margin-top:10px"><button class="linkish" id="editar">Corrigir alguma coisa</button></p><p class="err" id="erroW"></p>`;
       $("#editar", el).onclick = () => { passo = 1; render(); };
-      $("#pMnt", el)?.addEventListener("click", (e) => { const b = e.target.closest("[data-u]"); if (!b) return; D.mnt = b.dataset.u; $$("#pMnt .person", el).forEach((x) => x.setAttribute("aria-checked", x === b)); });
+      $("#pMnt", el)?.addEventListener("click", (e) => { const b = e.target.closest("[data-u]"); if (!b) return; D.mnt = b.dataset.u; $$("#pMnt .person", el).forEach((x) => x.setAttribute("aria-checked", x === b));
+        const pf = $("#pObsF", el); if (pf) { pf.hidden = D.mnt !== "PREDIAL"; if (!pf.hidden) $("#pObs", el).focus(); } });
+      $("#pObs", el)?.addEventListener("input", (e) => (D.pObs = e.target.value));
     }
     corpo.scrollTop = 0;
   }
@@ -1855,8 +1859,13 @@ function novaOS(prev = false) {
     if (passo === 2) { if (D.eq.trim().length < 3) return err("Escolha ou escreva o local/equipamento."); if (D.desc.trim().length < 3) return err("Descreva o que precisa ser feito."); }
     if (passo < 3) { passo++; return render(); }
     busy(e.currentTarget, async () => {
-      const id = await rpc("abrir_os", { p_nucleo_id: D.nuc, p_galpoes: D.toda ? [] : [...D.av], p_equipamento: D.eq.trim(), p_descricao: D.desc.trim(), ...(prev ? { p_tipo: "PREVENTIVA", p_manutentor: D.mnt || null } : {}) });
+      const pred = prev && D.mnt === "PREDIAL", obs = (D.pObs || "").trim();
+      const id = await rpc("abrir_os", { p_nucleo_id: D.nuc, p_galpoes: D.toda ? [] : [...D.av], p_equipamento: D.eq.trim(), p_descricao: D.desc.trim(), ...(prev ? { p_tipo: "PREVENTIVA", p_manutentor: pred ? null : D.mnt || null } : {}) });
+      if (pred) await rpc("direcionar_os", { p_os: id, p_manutentor: null, p_prioridade: "BAIXA", p_predial: true, p_predial_obs: obs || null });
       f.fechar(); recarregar();
+      if (pred) return sucesso({ titulo: `${osId(id)} preventiva aberta e encaminhada ao serviço predial`, texto: "O pedreiro não usa o app. Quando o serviço ficar pronto, você confirma a conclusão no app.",
+        linhas: [["Granja", esc(nomeN(D.nuc))], ["Local", D.toda ? "Toda a granja" : local([...D.av])], ["Executor", `Serviço predial${obs ? ` · ${esc(obs)}` : ""}`]],
+        primario: { rot: "Abrir outra preventiva", fn: () => novaOS(prev) }, secundario: { rot: "Ver a OS", fn: () => abrirOS(id) } });
       sucesso({ titulo: `${osId(id)} ${prev ? "preventiva " : ""}aberta com sucesso`, texto: prev ? (D.mnt ? `Direcionada para ${esc(nomeU(D.mnt))}. Entra na fila depois das corretivas e volta para você conferir.` : "Ficou em “A direcionar”. Direcione quando alguém estiver livre.") : "O gestor de manutenção vai classificar e direcionar. Você acompanha tudo em Minhas OS.",
         linhas: [["Granja", esc(nomeN(D.nuc))], ["Local", D.toda ? "Toda a granja" : local([...D.av])], ["Equipamento", esc(D.eq)]],
         primario: { rot: prev ? "Abrir outra preventiva" : "Abrir outra OS", fn: () => novaOS(prev) }, secundario: { rot: "Ver a OS", fn: () => abrirOS(id) } });
