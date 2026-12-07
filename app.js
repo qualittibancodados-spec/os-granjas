@@ -5,7 +5,7 @@
    ===================================================================== */
 "use strict";
 const C = window.CONFIG;
-const VERSAO = "9.6";
+const VERSAO = "9.8";
 // Toda chamada ao servidor tem prazo: com sinal fraco, em vez de ficar "carregando" para sempre, avisa e deixa tentar de novo
 function fetchComPrazo(url, opts = {}) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
@@ -37,6 +37,7 @@ const P = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   checkc: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
   alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"/>',
+  hourglass: '<path d="M6 3h12M6 21h12M7 3c0 5 10 6 10 9s-10 4-10 9M17 3c0 5-10 6-10 9"/>',
   star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
@@ -438,6 +439,11 @@ function wLigarFiltros(fn) {
 
 // ---------- dados (uma consulta para as duas telas)
 async function wCarregar() {
+  const f0 = wFiltro(), chave = JSON.stringify(f0);
+  if (S.wCache && S.wCache.chave === chave && Date.now() - S.wCache.em < 60e3) return S.wCache.D;
+  const D = await wCarregarBanco(); S.wCache = { chave, em: Date.now(), D }; return D;
+}
+async function wCarregarBanco() {
   const f = wFiltro(), F = wFaixa(f), desde = new Date(Math.min(F.t0, F.ant)).toISOString();
   const [rL, rA, rP, rAb, rAp, rNr] = await Promise.all([
     todas(sb.from("vw_os_lead").select("*").gte("aberta_em", desde).lt("aberta_em", F.fim.toISOString()).order("id")),
@@ -594,7 +600,14 @@ async function viewGestao() {
   const pend = [...abNow].sort((a, b) => new Date(a.aberta_em) - new Date(b.aberta_em));
   const idade = (o) => wReal(o.aberta_em, new Date().toISOString());
   const sec = (id, tit) => `<h2 class="wsec" id="ws-${id}">${tit}</h2>`;
+  const hoje = [["classificar", "send", "Para direcionar", abNow.filter((o) => ["ABERTA", "PENDENTE DE ATENDIMENTO"].includes(o.status)).length, "esperando o gestor"],
+    ["emergencia", "alert", "Emergências em aberto", emerg, "prioridade máxima"],
+    ["aguardando", "clock", "Aguardando técnico", abNow.filter((o) => o.status === "AGUARDANDO CONFIRMAÇÃO").length, "serviço feito, falta confirmar"],
+    ["atendimento", "tool", "Em atendimento", abNow.filter((o) => ["DIRECIONADA", "EM ATENDIMENTO"].includes(o.status)).length, `${abNow.filter((o) => o.pausada_em).length} pausadas`],
+    ["pend", "hourglass", "Abertas há +7 dias", abNow.filter((o) => wDias(o) >= 7).length, `${abNow.filter((o) => wDias(o) >= 30).length} há mais de 30 dias`]];
   $("#wOut").innerHTML = `
+    <section class="whoje" aria-label="O que precisa de atenção hoje"><div class="whoje-h"><b>Hoje</b><span>${new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })} · situação em tempo real, independente do filtro</span></div>
+      <div class="whoje-g">${hoje.map(([g, i, r, n, sb], k) => `<button class="wh ${n && (k === 1 || k === 4) ? "alerta" : ""} ${n ? "" : "zero"}" ${g === "pend" ? `data-ir="pend"` : `data-grupo="${g}"`}><span class="wh-ic">${ic(i)}</span><span class="wh-t"><small>${r}</small><b>${n}</b><em>${sb}</em></span></button>`).join("")}</div></section>
     ${sec("resumo", "Resumo do período")}
     <div class="wkpis">
       ${kpi("OS abertas no período", Lp.length, `${concl(Lp).length} concluídas · ${Lp.length - concl(Lp).length} em andamento`, wDelta(Lp.length, La.length, false), W_COR.abertas, "tend", "inbox")}
@@ -648,6 +661,7 @@ async function viewGestao() {
       ${pend.length > 20 ? `<p class="wnota">+${pend.length - 20} em Ordens → Em aberto.</p>` : ""}` : `<div class="wvazio">Nenhuma OS em aberto. 👍</div>`)}
     <p class="wnota">Dados do sistema OS Granjas · gerado em ${new Date().toLocaleString("pt-BR", { timeZone: TZ })} por ${esc(S.eu.nome)}.</p>`;
   $("#wOut").onclick = (e) => { const o = e.target.closest("[data-os]"); if (o) return abrirOS(+o.dataset.os);
+    const gq = e.target.closest("[data-grupo]"); if (gq) { S.lista.grupo = gq.dataset.grupo; S.lista.q = ""; return ir("ordens"); }
     const p = e.target.closest("[data-ind]"); if (p) { S.wInd = p.dataset.ind; S.wRelModo = "ind"; return ir("relatorios"); }
     const k = e.target.closest("[data-ir]"); if (k) $(`#ws-${k.dataset.ir}`)?.scrollIntoView({ behavior: "smooth", block: "start" }); };
 }
@@ -1150,7 +1164,7 @@ function sucesso({ titulo, texto, linhas = [], primario, secundario }) {
     },
   });
 }
-function recarregar() { const sel = S.sel; const y = rolagem().scrollTop; ir(S.rota); if (sel && !isMob()) abrirOS(sel); rolagem().scrollTop = y; atualizarBadges(true); }
+function recarregar() { S.wCache = null; const sel = S.sel; const y = rolagem().scrollTop; ir(S.rota); if (sel && !isMob()) abrirOS(sel); rolagem().scrollTop = y; atualizarBadges(true); }
 
 /* ---------------- cartão de OS ---------------- */
 function acoesRapidas(o) {
@@ -1165,6 +1179,17 @@ function acoesRapidas(o) {
   if (tem("gestor") && ["ABERTA", "PENDENTE DE ATENDIMENTO"].includes(o.status))
     return `<div class="os-actions">${b("direcionar", "Classificar e direcionar", "btn-primary", "send")}</div>`;
   return "";
+}
+// computador: uma OS por linha (lista densa, estilo sistema); o celular continua com cartões
+function linhaOS(o) {
+  const late = !["CONCLUÍDA", "CANCELADA"].includes(o.status) && (Date.now() - new Date(o.aberta_em)) / 36e5 > 72;
+  const resp = o.manutentor_id && o.status !== "ABERTA" ? o.manutentor_id : o.solicitante_id;
+  return `<div class="os osl${o.prioridade === "EMERGENCIA" && !["CONCLUÍDA", "CANCELADA"].includes(o.status) ? " emerg" : ""}${S.sel === o.id ? " sel" : ""}" style="--pc:${PCOR[o.prioridade] || "var(--line)"}" data-os="${o.id}" tabindex="0" role="row">
+    <span class="l-id"><b>${osId(o.id)}</b>${o.status === "CANCELADA" ? "" : sev(o.prioridade)}</span>
+    <span class="l-tx"><b>${esc(o.descricao)}</b><small>${esc(nomeN(o.nucleo_id))} · ${localCurto(o.galpoes)}${o.equipamento ? ` · ${esc(o.equipamento)}` : ""}${o.tipo === "PREVENTIVA" ? ` · <i class="l-prev">Preventiva</i>` : ""}</small></span>
+    <span class="l-st">${stTag(o.status, o)}<span class="l-who">${o.predial && o.status !== "ABERTA" ? `${ic("home")}Predial` : `${av(resp)}<span>${esc(nomeU(resp))}</span>`}</span></span>
+    <span class="l-age${late ? " late" : ""}" title="Aberta em ${fmtDH(o.aberta_em)}">${idadeCurta(o.aberta_em).replace("há ", "")}</span>
+  </div>`;
 }
 function card(o, { acoes = false } = {}) {
   const late = o.status !== "CONCLUÍDA" && (Date.now() - new Date(o.aberta_em)) / 36e5 > 72;
@@ -1334,7 +1359,9 @@ async function viewOrdens() {
     const { data, error } = await q.order("id", { ascending: false }).range(0, limite);
     if (tok !== S.tok) return;
     if (error) return toast(errMsg(error), true);
-    $("#res").innerHTML = data.length ? data.slice(0, limite).map((o) => card(o)).join("") : `<div class="zero">Nenhuma OS encontrada com esses filtros.</div>`;
+    const dsk = ehDesk(); $("#res").classList.toggle("tabela", dsk && data.length > 0);
+    $("#res").innerHTML = data.length ? (dsk ? `<div class="osl-h" role="row"><span>OS · class.</span><span>Serviço · local</span><span>Situação · com quem</span><span>Aberta</span></div>` : "") + data.slice(0, limite).map((o) => (dsk ? linhaOS(o) : card(o))).join("")
+      : `<div class="zero">${ic("inbox")}<span>Nenhuma OS encontrada com esses filtros.</span></div>`;
     $("#mais").hidden = data.length <= limite;
   }
   const escolher = (k) => { L.grupo = k; $$("#chips button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.g === k)); $(`#chips [data-g="${k}"]`)?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" }); $$("#folders button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.g === k)); pintarRot(); limite = 30; buscar(); };
