@@ -5,7 +5,7 @@
    ===================================================================== */
 "use strict";
 const C = window.CONFIG;
-const VERSAO = "9.9.2";
+const VERSAO = "9.9.3";
 // Toda chamada ao servidor tem prazo: com sinal fraco, em vez de ficar "carregando" para sempre, avisa e deixa tentar de novo
 function fetchComPrazo(url, opts = {}) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
@@ -431,8 +431,8 @@ const ehDesk = () => matchMedia("(min-width: 861px)").matches;
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 const MES3 = MESES.map((m) => m.slice(0, 3));
 const DIAS3 = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
-const W_COR = { abertas: "#D0D5DD", concl: "#344054", backlog: "#98A2B3", serv: "#344054", des: "#98A2B3", mat: "#D9B26F", par: "#E4E7EC", destaque: "#C8102E", destaque2: "#F4B5BB" };
-const W_SIT = { "ABERTA": "#1D2939", "DIRECIONADA": "#475467", "EM ATENDIMENTO": "#98A2B3", "AGUARDANDO CONFIRMAÇÃO": "#D0D5DD", "PENDENTE DE ATENDIMENTO": "#C8102E" };
+const W_COR = { abertas: "#CBD5E1", concl: "#334155", backlog: "#D97706", serv: "#334155", des: "#94A3B8", mat: "#D9A441", par: "#E2E8F0", destaque: "#C8102E", destaque2: "#F4B5BB" };
+const W_SIT = { "ABERTA": "#1E293B", "DIRECIONADA": "#475569", "EM ATENDIMENTO": "#94A3B8", "AGUARDANDO CONFIRMAÇÃO": "#D97706", "PENDENTE DE ATENDIMENTO": "#C8102E" };
 
 function wFiltro() {
   if (!S.wf) { const h = new Date(); S.wf = { ano: h.getFullYear(), mes: h.getMonth() + 1, nuc: "", tipo: "" }; }
@@ -473,14 +473,18 @@ async function wCarregar() {
 }
 async function wCarregarBanco() {
   const f = wFiltro(), F = wFaixa(f), desde = new Date(Math.min(F.t0, F.ant)).toISOString();
-  const [rL, rA, rP, rAb, rAp, rNr] = await Promise.all([
+  const [rL, rA, rP, rAb, rAp, rNr, rOs, rOs2] = await Promise.all([
     todas(sb.from("vw_os_lead").select("*").gte("aberta_em", desde).lt("aberta_em", F.fim.toISOString()).order("id")),
     todas(sb.from("os_atendimentos").select("*").gte("direcionada_em", desde).order("id")),
     todas(sb.from("os_pausas").select("*").gte("inicio", desde).order("id")),
     todas(sb.from("vw_os_lead").select("*").in("status", ABERTOS).order("id")),
     todas(sb.from("os_apoios").select("*").gte("inicio", desde).order("id")),
     todas(sb.from("os_historico").select("os_id,em,detalhe").eq("evento", "Técnico informou que não foi resolvido").gte("em", desde).order("id")),
+    todas(sb.from("ordens_servico").select("id,tipo,descricao,predial,predial_obs,pausada_em,pausa_motivo,cancelada_em,cancelada_por,cancel_motivo,cancel_detalhe").gte("aberta_em", desde).order("id")),
+    todas(sb.from("ordens_servico").select("id,tipo,descricao,predial,predial_obs,pausada_em,pausa_motivo").in("status", ABERTOS).order("id")),
   ]);
+  const extra = new Map([...(rOs.data || []), ...(rOs2.data || [])].map((o) => [o.id, o]));   // a view não traz tipo/descrição: completa aqui
+  [rL, rAb].forEach((r) => (r.data || []).forEach((o) => { const x = extra.get(o.id); if (x) Object.keys(x).forEach((k) => { if (o[k] == null) o[k] = x[k]; }); }));
   const erro = [rL, rA, rP, rAb].find((r) => r.error); if (erro) throw erro.error;
   const ok = (o) => (!f.nuc || String(o.nucleo_id) === String(f.nuc)) && (!f.tipo || (o.tipo || "CORRETIVA") === f.tipo);
   const os = new Map(); [...rL.data, ...rAb.data].forEach((o) => os.set(o.id, o));
@@ -533,7 +537,7 @@ const wBarras = (lst, { cor = "#475467", fmt = (v) => v, sub = null, max = null,
     <span class="wb-t"><i style="width:${(x.v / mx) * 100}%;background:${x.cor || cor}"></i>${x.v2 != null ? `<i class="v2" style="width:${(x.v2 / mx) * 100}%"></i>` : ""}</span><b>${fmt(x.v)}</b>${sub ? `<small>${sub(x)}</small>` : ""}</div>`).join("")}</div>` : `<div class="wvazio">Sem dados no período.</div>`;
 };
 // idade das OS em aberto (faixas)
-const W_IDADE = [["até 3 dias", 0, 3, "#D0D5DD"], ["3 a 7 dias", 3, 7, "#98A2B3"], ["7 a 14 dias", 7, 14, "#475467"], ["14 a 30 dias", 14, 30, "#1D2939"], ["mais de 30 dias", 30, 1e9, "#C8102E"]];
+const W_IDADE = [["até 3 dias", 0, 3, "#E2E8F0"], ["3 a 7 dias", 3, 7, "#94A3B8"], ["7 a 14 dias", 7, 14, "#F59E0B"], ["14 a 30 dias", 14, 30, "#EA580C"], ["mais de 30 dias", 30, 1e9, "#DC2626"]];
 const wDias = (o) => (Date.now() - new Date(o.aberta_em)) / 864e5;
 const wFaixasIdade = (lst) => W_IDADE.map(([r, a, b, c]) => ({ r, c, n: lst.filter((o) => wDias(o) >= a && wDias(o) < b).length }));
 function wBarraIdade(lst, { legenda = true } = {}) {
@@ -560,13 +564,14 @@ function wMeses(meses, series, linha = null) {
       <text x="${W - pr + 6}" y="${yl(ml / 1.15) + 4}" class="ax">${linha.fmt(ml / 1.15)}</text>` : ""}</svg>
     <div class="wleg">${series.map((s) => `<span><i style="background:${s.c}"></i>${s.r}</span>`).join("")}${linha ? `<span><i class="ln" style="border-top:2px solid ${linha.c}"></i>${linha.r} (eixo à direita)</span>` : ""}</div>`;
 }
+const wCardC = (conc, oque, corpo, ler = "", cls = "") => `<section class="wcard wcc ${cls}"><header><div><small class="wk">${oque}</small><h3>${conc}</h3></div></header>${corpo}${ler ? `<p class="wler">${ic("info")}<span><b>Como ler:</b> ${ler}</span></p>` : ""}</section>`;
 const wCard = (tit, sub, corpo, cls = "", acao = "") => `<section class="wcard ${cls}"><header><div><h3>${tit}</h3>${sub ? `<p>${sub}</p>` : ""}</div>${acao}</header>${corpo}</section>`;
 
 /* =====================================================================
    PAINEL DE GESTÃO
    ===================================================================== */
 /* na web corporativa os três responsáveis usam tons sóbrios (o celular mantém as cores de sempre) */
-const W_RESP_COR = { gestor: "#1D2939", manut: "#667085", tec: "#B0B7C3" };
+const W_RESP_COR = { gestor: "#1E293B", manut: "#64748B", tec: "#8A97AB" };
 function comCoresWeb(fn) { const ant = {}; for (const k in W_RESP_COR) { ant[k] = RESP[k][2]; RESP[k][2] = W_RESP_COR[k]; } try { return fn(); } finally { for (const k in ant) RESP[k][2] = ant[k]; } }
 async function viewGestao() {
   const tok = S.tok;
@@ -628,6 +633,22 @@ async function viewGestao() {
   const pend = [...abNow].sort((a, b) => new Date(a.aberta_em) - new Date(b.aberta_em));
   const idade = (o) => wReal(o.aberta_em, new Date().toISOString());
   const sec = (id, tit) => `<h2 class="wsec" id="ws-${id}">${tit}</h2>`;
+  const mA = meses.find((m) => m.atual) || meses[meses.length - 1], sitTop = [...SIT].sort((a, b) => b[1] - a[1])[0];
+  const hmTop = (() => { let b = [0, 0, -1]; hm.forEach((r, i) => r.forEach((v, j) => { if (v > b[2]) b = [i, j, v]; })); return b; })();
+  const RM = rsMeses(D), rmPend = RM.reduce((q, m) => q + m.aberto, 0), rmAb = RM.reduce((q, m) => q + m.ab, 0);
+  const concP = concl(Lp), trP = concP.map((o) => temposResp(o, A, D.P)), etP = RW_ET.map(([k, r, q, c]) => ({ k, r, q, v: trP.length ? trP.reduce((x, t) => x + t[k], 0) / trP.length : 0 })).filter((e) => e.v > 0.5), totEt = etP.reduce((x, e) => x + e.v, 0), topEt = [...etP].sort((a, b) => b.v - a.v)[0];
+  const corQ = { Gestor: W_RESP_COR.gestor, Manutentor: W_RESP_COR.manut, Pedreiro: W_RESP_COR.manut, Técnico: W_RESP_COR.tec };
+  const jornada = etP.length ? `<div class="wjor"><div class="wjor-m"><span>Aberta</span><span>Confirmada</span></div><div class="wjor-b">${etP.map((e) => `<div class="wjs ${e === topEt ? "top" : ""}" style="flex:${e.v};--c:${corQ[e.q]};--o:${e.k === "fila" || e.k === "par" ? 0.45 : e.k === "des" || e.k === "mat" ? 0.7 : 1}" title="${e.r}: ${fmtMin(e.v)}">${e.v / totEt >= 0.1 ? `<b>${fmtMin(e.v)}</b><small>${e.r}</small>` : ""}</div>`).join("")}</div>
+    <div class="wjor-pq">${etP.filter((e) => e.v / totEt < 0.1).map((e) => `<span><i style="background:${corQ[e.q]}"></i>${e.r}: <b>${fmtMin(e.v)}</b></span>`).join("")}${["Gestor", "Manutentor", "Técnico"].map((q) => { const v = etP.filter((e) => (q === "Manutentor" ? ["Manutentor", "Pedreiro"].includes(e.q) : e.q === q)).reduce((x, e) => x + e.v, 0); return `<span class="wq" style="--c:${corQ[q]}">com o ${q.toLowerCase()}: <b>${fmtMin(v)}</b> (${Math.round((v / totEt) * 100)}%)</span>`; }).join("")}</div></div>` : `<div class="wvazio">Nenhuma OS concluída no período.</div>`;
+  const PZ = Object.keys(RN_META).map((p) => { const l = concP.filter((o) => o.prioridade === p), ok = l.filter((o) => rnLead(o) <= RN_META[p]).length; return { p, n: l.length, ok, fora: l.length - ok, med: rnMed(l.map(rnLead)) }; });
+  const pzN = PZ.reduce((x, y) => x + y.n, 0), pzOk = PZ.reduce((x, y) => x + y.ok, 0), pzPior = PZ.filter((x) => x.n >= 2).sort((a, b) => a.ok / a.n - b.ok / b.n)[0];
+  const prazoH = `<div class="wpz">${PZ.map((x) => `<div class="wpzr"><div class="wpzr-h">${sev(x.p)}<span class="muted">meta: até ${fmtMin(RN_META[x.p])}</span><span class="grow"></span><b class="${x.n && x.ok / x.n >= 0.8 ? "bom" : x.n && x.ok / x.n >= 0.6 ? "at" : x.n ? "ruim" : ""}">${x.n ? Math.round((x.ok / x.n) * 100) + "%" : "—"}</b></div>
+    <div class="wpzb">${x.ok ? `<i class="ok" style="flex:${x.ok}">${x.ok} no prazo</i>` : ""}${x.fora ? `<i class="fo" style="flex:${x.fora}">${x.fora} fora</i>` : ""}${x.n ? "" : `<i class="nd">nenhuma concluída</i>`}</div><small>tempo típico (mediana): <b>${fmtMin(x.med)}</b></small></div>`).join("")}<p class="wnota">Metas <b>sugeridas</b> para discussão, ainda não oficiais. Conta da abertura até a confirmação do técnico (tempo corrido).</p></div>`;
+  const mxRM = Math.max(3, ...RM.map((m) => m.ab + m.canc)) * 1.15, rW = 1100, rH = 250, rp = 30, rb = 44, rgw = (rW - rp - 10) / RM.length, rbw = Math.min(46, rgw * 0.58), ry = (v) => (rH - 26 - rb) * (v / mxRM);
+  const resolv = `<svg viewBox="0 0 ${rW} ${rH}" class="wtrend">${[0, 0.5, 1].map((q) => `<line x1="${rp}" x2="${rW - 10}" y1="${rH - rb - ry((mxRM / 1.15) * q)}" y2="${rH - rb - ry((mxRM / 1.15) * q)}" class="g"/><text x="${rp - 6}" y="${rH - rb - ry((mxRM / 1.15) * q) + 4}" text-anchor="end" class="ax">${Math.round((mxRM / 1.15) * q)}</text>`).join("")}
+    ${RM.map((m, i) => { const x0 = rp + rgw * i + rgw / 2 - rbw / 2; let yy = rH - rb; const seg = [[m.res, "#10B981", "#fff"], [m.aberto, "#F59E0B", "#78350F"], [m.canc, "#CBD5E1", "#334155"]].map(([v, c, tc]) => { if (!v) return ""; const h = ry(v); yy -= h; return `<rect x="${x0}" y="${yy}" width="${rbw}" height="${h}" fill="${c}"/>${h >= 14 ? `<text x="${x0 + rbw / 2}" y="${yy + h / 2 + 4}" text-anchor="middle" class="vn" style="fill:${tc};font-weight:700">${v}</text>` : ""}`; }).join("");
+      return `<g><title>${m.rot}: ${m.ab + m.canc} abertas · ${m.res} resolvidas · ${m.aberto} ainda em aberto · ${m.canc} canceladas${m.nr ? ` · ${m.nr} com retrabalho` : ""}</title>${seg}<text x="${x0 + rbw / 2}" y="${yy - 5}" text-anchor="middle" class="vl">${m.ab + m.canc}</text><text x="${x0 + rbw / 2}" y="${rH - rb + 16}" text-anchor="middle" class="ax">${m.lbl}</text>${m.nr ? `<text x="${x0 + rbw / 2}" y="${rH - rb + 32}" text-anchor="middle" class="ax" style="fill:#DC2626;font-weight:700">↺${m.nr}</text>` : ""}</g>`; }).join("")}</svg>
+    <div class="wleg"><span><i style="background:#10B981"></i>Já resolvidas</span><span><i style="background:#F59E0B"></i>Ainda em aberto hoje</span><span><i style="background:#CBD5E1"></i>Canceladas</span><span><b style="color:#DC2626">↺</b> tiveram retrabalho (técnico disse “não resolvido”)</span></div>`;
   const hoje = [["classificar", "send", "Para direcionar", abNow.filter((o) => ["ABERTA", "PENDENTE DE ATENDIMENTO"].includes(o.status)).length, "esperando o gestor"],
     ["emergencia", "alert", "Emergências em aberto", emerg, "prioridade máxima"],
     ["aguardando", "clock", "Aguardando técnico", abNow.filter((o) => o.status === "AGUARDANDO CONFIRMAÇÃO").length, "serviço feito, falta confirmar"],
@@ -642,44 +663,47 @@ async function viewGestao() {
       ${kpi("Taxa de conclusão", pctC(Lp) == null ? "—" : `${Math.round(pctC(Lp))}%`, "das OS abertas no período", wDelta(pctC(Lp), pctC(La), true, (v) => `${Math.round(v)}%`), W_COR.concl, "tend", "checkc")}
       ${kpi("Em aberto agora", abNow.length, emerg ? `<b class="emg">${emerg} emergência(s)</b>` : "nenhuma emergência", "", W_COR.backlog, "pend", "alert", emerg > 0)}
       ${kpi("Tempo médio até concluir", fmtMin(agP.media.total), "da abertura à confirmação (horas úteis)", wDelta(agP.media.total, agA.media.total, false, fmtMin), "#1F2937", "tempos", "clock")}
-      ${kpi("Horas de serviço", fmtHoras(hsP), "execução de fato, sem deslocamento e pausas", wDelta(hsP, hsA, true, fmtHoras), "#C8102E", "equipe", "play")}
-      ${kpi("Retrabalho", rtP == null ? "—" : `${Math.round(rtP)}%`, "serviços que o técnico disse não resolvido", wDelta(rtP, rtA, false, (v) => `${Math.round(v)}%`), "#C8102E", "equipe", "undo")}
+      ${kpi("Horas de serviço", fmtHoras(hsP), "execução de fato, sem deslocamento e pausas", wDelta(hsP, hsA, true, fmtHoras), "#334155", "equipe", "play")}
+      ${kpi("Retrabalho", rtP == null ? "—" : `${Math.round(rtP)}%`, "serviços que o técnico disse não resolvido", wDelta(rtP, rtA, false, (v) => `${Math.round(v)}%`), "#EF4444", "equipe", "undo")}
     </div>
     ${sec("tend", "Tendência e situação atual")}
     <div class="wgrid g21">
-      ${wCard("OS por mês · últimos 12 meses", "Abertas e concluídas em cada mês, e quanto ficou em aberto no fim do mês. O mês destacado é o do filtro.", wTendencia(meses))}
-      ${wCard("Situação atual", "Todas as OS ainda não concluídas, de qualquer data.", `<div class="wsit">${wDonut(SIT.map(([r, v, c]) => [r, v, c]), abNow.length, "em aberto")}
+      ${wCardC(`${mA.rot.split("/")[0]}: ${mA.ab} OS abertas e ${mA.co} concluídas — ${mA.co >= mA.ab ? "a fila diminuiu" : `a fila cresceu ${mA.ab - mA.co}`}`, "OS por mês · últimos 12 meses", wTendencia(meses), "barra cinza clara = OS abertas no mês, barra grafite = concluídas no mês; o mês do filtro fica em vermelho. A linha tracejada amarela é quantas ficaram em aberto no fim de cada mês (eixo da direita).")}
+      ${wCardC(`${abNow.length} OS em aberto agora — a maior parte (${sitTop[1]}) está ${sitTop[0].toLowerCase()}`, "Situação atual · todas as OS não concluídas", `<div class="wsit">${wDonut(SIT.map(([r, v, c]) => [r, v, c]), abNow.length, "em aberto")}
         <ul class="wlist">${SIT.map(([r, v, c]) => `<li><i style="background:${c}"></i><span>${r}</span><b>${v}</b></li>`).join("")}<li class="sep"><i style="background:${PCOR.EMERGENCIA}"></i><span>Emergências em aberto</span><b>${emerg}</b></li></ul></div>`)}
     </div>
+    <div class="wgrid g1">${wCardC(rmPend ? `Das ${rmAb} OS abertas nos últimos 12 meses, ${rmPend} ainda não foram resolvidas` : `Todas as ${rmAb} OS dos últimos 12 meses já foram resolvidas ou canceladas`, "OS abertas em cada mês · como estão hoje", resolv, "cada barra é um mês, pela data em que a OS foi <b>aberta</b>. O número em cima é quantas foram abertas; as cores mostram como essas OS estão <b>hoje</b>. Amarelo em meses antigos = OS esquecidas na fila.")}</div>
     ${sec("locais", "Onde estão as OS")}
     <div class="wgrid g3">
-      ${wCard("Granjas com mais OS", "OS abertas no período · em vermelho, a que mais teve", wBarras(nucs, { cor: "#344054", sub: (x) => `${Math.round((x.c / x.v) * 100)}% concl.` }))}
-      ${wCard("Aviários com mais OS", "10 aviários com mais OS no período", wBarras(avs, { cor: "#667085" }))}
-      ${wCard("Equipamentos mais atendidos", "8 tipos de equipamento com mais OS", wBarras(eqs, { cor: "#98A2B3" }))}
+      ${wCardC(nucs[0] ? `${esc(nucs[0].l)} teve mais OS (${nucs[0].v})` : "Sem OS no período", "Granjas com mais OS no período", wBarras(nucs, { cor: "#64748B", sub: (x) => `${Math.round((x.c / x.v) * 100)}% concluídas` }), "a barra cinza é o total de OS da granja; a parte escura mostra quantas já foram concluídas. A primeira da lista fica destacada.")}
+      ${wCardC(avs[0] ? `${esc(avs[0].l)} é o aviário com mais OS (${avs[0].v})` : "Sem OS no período", "10 aviários com mais OS", wBarras(avs, { cor: "#64748B" }))}
+      ${wCardC(eqs[0] ? `${esc(eqs[0].l)} é o que mais quebra (${eqs[0].v} OS)` : "Sem OS no período", "Equipamentos com mais OS", wBarras(eqs, { cor: "#64748B" }))}
     </div>
     <div class="wgrid g2">
-      ${wCard("Quando as OS são abertas", "Dia da semana × horário de abertura, no período. Quanto mais escuro, mais OS.", `<table class="whm"><thead><tr><th></th>${FX.map((x) => `<th>${x[2]}</th>`).join("")}</tr></thead><tbody>${DIAS3.map((d, i) => `<tr><th>${d}</th>${hm[i].map((v) => `<td style="--a:${v / hmMax}" title="${v} OS">${v || ""}</td>`).join("")}</tr>`).join("")}</tbody></table>`)}
-      ${wCard("Reincidência", "Mesmo aviário e equipamento com 2 OS ou mais no período.", reincL.length ? `<table class="wt"><thead><tr><th>Local</th><th>Equipamento</th><th class="n">OS</th><th>Números</th></tr></thead><tbody>${reincL.map((x) => `<tr><td>${esc(x.l)}</td><td>${esc(x.eq || "—")}</td><td class="n"><b>${x.os.length}</b></td><td>${x.os.map((id) => `<button class="wos" data-os="${id}">${osId(id)}</button>`).join("")}</td></tr>`).join("")}</tbody></table>` : `<div class="wvazio">Nenhuma reincidência no período. 👍</div>`)}
+      ${wCardC(hmTop[2] > 0 ? `O pico de aberturas é ${["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"][hmTop[0]]}, ${FX[hmTop[1]][2]}` : "Sem OS no período", "Quando as OS são abertas · dia × horário", `<table class="whm"><thead><tr><th></th>${FX.map((x) => `<th>${x[2]}</th>`).join("")}</tr></thead><tbody>${DIAS3.map((d, i) => `<tr><th>${d}</th>${hm[i].map((v) => `<td style="--a:${v / hmMax}" title="${v} OS">${v || ""}</td>`).join("")}</tr>`).join("")}</tbody></table>`)}
+      ${wCardC(reincL.length ? `${reincL.length} ponto(s) com o mesmo problema repetido` : "Nenhum problema se repetiu no período", "Reincidência · mesmo aviário e equipamento, 2+ OS", reincL.length ? `<table class="wt"><thead><tr><th>Local</th><th>Equipamento</th><th class="n">OS</th><th>Números</th></tr></thead><tbody>${reincL.map((x) => `<tr><td>${esc(x.l)}</td><td>${esc(x.eq || "—")}</td><td class="n"><b>${x.os.length}</b></td><td>${x.os.map((id) => `<button class="wos" data-os="${id}">${osId(id)}</button>`).join("")}</td></tr>`).join("")}</tbody></table>` : `<div class="wvazio">Nenhuma reincidência no período. 👍</div>`)}
     </div>
     ${sec("tempos", "Tempos")}
     <div class="wgrid g1">
-      ${wCard("Tempo com cada responsável", "Média por OS concluída no período, em horas úteis de quem estava com a OS (Emergência e Alta: corrido).", `<div class="rx">${comCoresWeb(() => htmlResp(agP, { compacto: true }))}</div>`, "wresp")}
+      ${wCardC(topEt ? `Uma OS leva em média ${fmtMin(totEt)} — a maior espera é ${topEt.r.toLowerCase()} (${Math.round((topEt.v / totEt) * 100)}%, com o ${topEt.q.toLowerCase()})` : "Sem OS concluídas no período", "A jornada de uma OS · média das concluídas no período", jornada, "a faixa vai da abertura (esquerda) até a confirmação (direita); o tamanho de cada pedaço é proporcional ao tempo e a cor mostra com quem a OS estava. Horas úteis do expediente (Emergência e Alta: corrido).")}
+      ${wCard("Tempo com cada responsável · detalhe por pessoa", "Média por OS concluída no período, em horas úteis de quem estava com a OS.", `<div class="rx">${comCoresWeb(() => htmlResp(agP, { compacto: true }))}</div>`, "wresp")}
     </div>
     <div class="wgrid g2">
+      ${wCardC(pzN ? `${Math.round((pzOk / pzN) * 100)}% das OS concluídas terminaram dentro da meta${pzPior && pzPior.ok / pzPior.n < 0.8 ? ` — ${PRIO[pzPior.p].rot} é o ponto fraco` : ""}` : "Nenhuma OS concluída e classificada no período", "Prazo por classificação · OS concluídas no período", prazoH, "<b style='color:#059669'>verde</b> = terminou dentro da meta, <b style='color:#DC2626'>vermelho</b> = passou da meta.")}
       ${wCard("Por classificação", `${semClas ? `${semClas} OS ainda sem classificação · ` : ""}${prev} preventiva(s) no período`, `<table class="wt"><thead><tr><th>Classificação</th><th class="n">Abertas</th><th class="n">Concluídas</th><th class="n">Até iniciar</th><th class="n">Até concluir</th></tr></thead>
         <tbody>${clas.map((x) => `<tr><td>${sev(x.p)}</td><td class="n">${x.n}</td><td class="n">${x.c} <small class="muted">${x.n ? Math.round((x.c / x.n) * 100) + "%" : ""}</small></td><td class="n">${fmtMin(x.ini)}</td><td class="n">${fmtMin(x.lead)}</td></tr>`).join("")}</tbody></table>
         <p class="wnota">Tempos em tempo corrido, médias do período.</p>`)}
-      ${wCard("Recusas e retrabalho", "Atendimentos recusados pelo manutentor ou que o técnico disse não resolvido, no período.", (() => { const oc = A.filter((a) => ["RECUSADO", "NAO_RESOLVIDO"].includes(a.resultado) && wDentro(a.avaliado_em, ini, fim)).sort((a, b) => new Date(b.avaliado_em) - new Date(a.avaliado_em));
+      ${wCardC((() => { const n1 = A.filter((a) => a.resultado === "NAO_RESOLVIDO" && wDentro(a.avaliado_em, ini, fim)).length, n2 = A.filter((a) => a.resultado === "RECUSADO" && wDentro(a.avaliado_em, ini, fim)).length; return n1 + n2 ? `${n1} não resolvido(s) e ${n2} recusa(s) no período` : "Nenhuma recusa ou retrabalho no período"; })(), "Recusas e retrabalho · atendimentos que voltaram sem solução", (() => { const oc = A.filter((a) => ["RECUSADO", "NAO_RESOLVIDO"].includes(a.resultado) && wDentro(a.avaliado_em, ini, fim)).sort((a, b) => new Date(b.avaliado_em) - new Date(a.avaliado_em));
         return oc.length ? `<table class="wt"><thead><tr><th>OS</th><th>Data</th><th>Manutentor</th><th>Ocorrência</th><th>Motivo</th></tr></thead><tbody>${oc.slice(0, 8).map((a) => `<tr><td><button class="wos" data-os="${a.os_id}">${osId(a.os_id)}</button></td><td>${fmtDH(a.avaliado_em)}</td><td>${esc(nomeU(a.manutentor_id))}</td><td><span class="wres ruim">${a.resultado === "RECUSADO" ? "Recusado" : "Não resolvido"}</span></td><td class="wdesc">${esc(a.motivo_recusa || D.obsNao(a) || "—")}</td></tr>`).join("")}</tbody></table>${oc.length > 8 ? `<p class="wnota">+${oc.length - 8} no período.</p>` : ""}` : `<div class="wvazio">Nenhuma recusa ou retrabalho no período. 👍</div>`; })())}
     </div>
     ${sec("equipe", "Equipe de manutenção")}
-    ${wCard("Desempenho por manutentor", "Atendimentos recebidos e finalizados no período. Clique no nome para abrir o relatório individual.", eq.length ? `<table class="wt weq"><thead><tr><th>Manutentor</th><th class="n">Recebidas</th><th class="n">Finalizadas</th><th class="n">Confirmadas</th><th class="n">Recusas</th><th class="n">Não resolvidas</th><th class="n">Resposta (mediana)</th><th class="n">Execução média</th><th>Horas trabalhadas · serviço</th></tr></thead>
+    ${wCardC(eq.length ? `${esc(eq[0].u.nome)} teve mais horas de serviço (${fmtHoras(eq[0].serv)})` : "Sem atendimentos no período", "Desempenho por manutentor · clique no nome para o relatório individual", eq.length ? `<table class="wt weq"><thead><tr><th>Manutentor</th><th class="n">Recebidas</th><th class="n">Finalizadas</th><th class="n">Confirmadas</th><th class="n">Recusas</th><th class="n">Não resolvidas</th><th class="n">Resposta (mediana)</th><th class="n">Execução média</th><th>Horas trabalhadas · serviço</th></tr></thead>
       <tbody>${eq.map((x) => `<tr><td><button class="wpess" data-ind="${x.u.id}">${av(x.u.id)}<span>${esc(x.u.nome)}</span></button></td><td class="n">${x.rec}</td><td class="n"><b>${x.fin}</b></td><td class="n">${x.conf}</td><td class="n ${x.recus ? "ruim" : ""}">${x.recus}</td><td class="n ${x.nao ? "ruim" : ""}">${x.nao}</td>
-        <td class="n">${fmtMin(x.resp)}</td><td class="n">${fmtMin(x.exec)}</td><td><div class="wht"><span class="wb-t"><i style="width:${(x.trab / mxServ) * 100}%;background:#D0D5DD"></i><i style="width:${(x.serv / mxServ) * 100}%;background:#344054"></i></span><b>${fmtHoras(x.trab)}</b><small>${fmtHoras(x.serv)} serv.</small></div></td></tr>`).join("")}</tbody></table>` : `<div class="wvazio">Nenhum atendimento no período.</div>`)}
+        <td class="n">${fmtMin(x.resp)}</td><td class="n">${fmtMin(x.exec)}</td><td><div class="wht"><span class="wb-t"><i style="width:${(x.trab / mxServ) * 100}%;background:#E2E8F0"></i><i style="width:${(x.serv / mxServ) * 100}%;background:#334155"></i></span><b>${fmtHoras(x.trab)}</b><small>${fmtHoras(x.serv)} serv.</small></div></td></tr>`).join("")}</tbody></table>` : `<div class="wvazio">Nenhum atendimento no período.</div>`)}
     ${sec("pend", `Pendências em aberto <em>${pend.length}</em>`)}
     <div class="wgrid g2">
-      ${wCard("Idade das OS em aberto", "Há quanto tempo cada OS ainda não concluída está aberta (hoje).", `<div class="wdest w5 mini">${[["Em aberto", pend.length, ""], ["Não atendidas", pend.filter((o) => ["ABERTA", "DIRECIONADA", "PENDENTE DE ATENDIMENTO"].includes(o.status)).length, "aguardando início"], ["+7 dias", pend.filter((o) => wDias(o) >= 7).length, ""], ["+14 dias", pend.filter((o) => wDias(o) >= 14).length, ""], ["+30 dias", pend.filter((o) => wDias(o) >= 30).length, ""]].map(([r, v, sb], i) => `<div><small>${r}</small><b class="${i > 1 && v ? "ruim" : ""}">${v}</b>${sb ? `<span>${sb}</span>` : ""}</div>`).join("")}</div>${wBarraIdade(pend)}`)}
-      ${wCard("Com quem estão", "OS em aberto por responsável atual e idade.", (() => { const g = {}; pend.forEach((o) => { const [p, id] = comQuem(o, A); const k = p === "gestor" ? "Gestor (direcionar)" : p === "tec" ? `Técnico · ${nomeU(id)}` : id === "PREDIAL" ? "Serviço predial" : nomeU(id); (g[k] ??= []).push(o); });
+      ${wCardC(`${pend.filter((o) => wDias(o) >= 7).length} OS abertas há mais de 7 dias — ${pend.filter((o) => wDias(o) >= 30).length} há mais de 30`, "Idade das OS em aberto · hoje", `<div class="wdest w5 mini">${[["Em aberto", pend.length, ""], ["Não atendidas", pend.filter((o) => ["ABERTA", "DIRECIONADA", "PENDENTE DE ATENDIMENTO"].includes(o.status)).length, "aguardando início"], ["+7 dias", pend.filter((o) => wDias(o) >= 7).length, ""], ["+14 dias", pend.filter((o) => wDias(o) >= 14).length, ""], ["+30 dias", pend.filter((o) => wDias(o) >= 30).length, ""]].map(([r, v, sb], i) => `<div><small>${r}</small><b class="${i > 1 && v ? "ruim" : ""}">${v}</b>${sb ? `<span>${sb}</span>` : ""}</div>`).join("")}</div>${wBarraIdade(pend)}`)}
+      ${wCardC((() => { const g = {}; pend.forEach((o) => { const [pp, id] = comQuem(o, A); const k = pp === "gestor" ? "o gestor" : pp === "tec" ? `o técnico ${nomeU(id).split(" ")[0]}` : id === "PREDIAL" ? "o serviço predial" : nomeU(id).split(" ")[0]; g[k] = (g[k] || 0) + 1; }); const t = Object.entries(g).sort((a, b) => b[1] - a[1])[0]; return t ? `${t[1]} das ${pend.length} OS em aberto estão com ${t[0]}` : "Nenhuma OS em aberto"; })(), "Com quem estão · por responsável e idade", (() => { const g = {}; pend.forEach((o) => { const [p, id] = comQuem(o, A); const k = p === "gestor" ? "Gestor (direcionar)" : p === "tec" ? `Técnico · ${nomeU(id)}` : id === "PREDIAL" ? "Serviço predial" : nomeU(id); (g[k] ??= []).push(o); });
         const lin = Object.entries(g).sort((a, b) => b[1].length - a[1].length);
         return lin.length ? `<table class="wt wquemt"><thead><tr><th>Responsável</th><th class="n">Total</th>${["≤3d", "3–7d", "7–14d", "14–30d", "+30d"].map((r) => `<th class="n">${r}</th>`).join("")}</tr></thead><tbody>${lin.map(([k, l]) => `<tr><td>${esc(k)}</td><td class="n"><b>${l.length}</b></td>${wFaixasIdade(l).map((x, i) => `<td class="n ${i === 4 && x.n ? "ruim" : ""}">${x.n || "·"}</td>`).join("")}</tr>`).join("")}</tbody></table>` : `<div class="wvazio">Nenhuma OS em aberto.</div>`; })())}
     </div>
@@ -700,12 +724,7 @@ async function viewGestao() {
 async function viewRelWeb() {
   const modo = S.wRelModo || "ind";
   const chave = `<div class="seg wmodo" id="wModo">${[["ind", "Relatório individual"], ["cons", "Relatório consolidado"]].map(([k, r]) => `<button data-m="${k}" aria-pressed="${k === modo}">${r}</button>`).join("")}</div>`;
-  if (modo === "cons") {
-    await viewRelatorios();
-    $("#view .content")?.insertAdjacentHTML("afterbegin", `<div class="wmodo-bar">${chave}</div>`);
-    $("#wModo").onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) { S.wRelModo = b.dataset.m; viewRelWeb(); } };
-    return;
-  }
+  if (modo === "cons") return viewConsWeb(chave);
   const tok = S.tok;
   $("#view").innerHTML = `<div class="wpage wrel">
     <div class="whead"><div><small>Relatórios</small><h2>Relatório individual de atendimentos</h2><p id="wPer"></p></div>${wBarraFiltros()}</div>
@@ -763,7 +782,7 @@ function wDocIndividual() {
         ${f.mes && i % 2 ? "" : `<text x="${cx}" y="${H - 8}" text-anchor="middle" class="ax">${x.l}</text>`}</g>`; }).join("")}
     ${media ? `<line x1="${pl}" x2="${W - 8}" y1="${H - pb - yv(media)}" y2="${H - pb - yv(media)}" class="med"/><text x="${pl + 6}" y="${H - pb - yv(media) - 6}" text-anchor="start" class="med-t">média ${fmtHoras(media)} por ${f.mes ? "dia trabalhado" : "mês"}</text>` : ""}</svg>
     <div class="wleg"><span><i style="background:${W_COR.serv}"></i>Serviço</span><span><i style="background:${W_COR.des}"></i>Deslocamento</span><span><i style="background:${W_COR.mat}"></i>Buscando material</span><span><i class="ln med"></i>Média</span>${f.mes ? `<span><i class="fds"></i>Fim de semana</span>` : ""}</div>`;
-  const porNuc = {}; R.ats.forEach((x) => { const k = x.o?.nucleo_id; const y = (porNuc[k] ??= { l: nomeN(k), n: 0, s: 0 }); y.n++; y.s += x.t.serv; });
+  const porNuc = {}; R.ats.forEach((x) => { const k = x.o?.nucleo_id; const y = (porNuc[k] ??= { l: nomeN(k), n: 0, s: 0 }); y.n++; if (x.a.finalizada_em) y.s += x.t.serv; });
   const mats = R.ats.flatMap((x) => (x.a.materiais_carro || []).map((m) => ({ os: x.a.os_id, ...m })));
   const ocorr = R.ats.filter((x) => ["RECUSADO", "NAO_RESOLVIDO"].includes(x.a.resultado));
   // OS que estão com ele agora (abertas), as que ele ainda não começou e a idade delas
@@ -796,6 +815,7 @@ function wDocIndividual() {
     <div class="wdoc-pess">${av(uid)}<div><b>${esc(u.nome)}</b><span>${u.perfis.map((p) => PERFIS[p]?.nome).filter(Boolean).join(" · ")}</span></div>
       <dl><dt>Período</dt><dd>${F.rot}</dd><dt>Granja</dt><dd>${f.nuc ? esc(nomeN(+f.nuc)) : "Todas"}</dd><dt>Tipo</dt><dd>${f.tipo ? (f.tipo === "CORRETIVA" ? "Corretivas" : "Preventivas") : "Corretivas e preventivas"}</dd></dl></div>
     <h3 class="wdoc-s">1. Resumo</h3>
+    <p class="wconc">${esc(u.nome.split(" ")[0])} recebeu <b>${R.n}</b> OS e finalizou <b>${R.nFin}</b> em ${F.rot.toLowerCase()}, com <b>${fmtHoras(R.trab)}</b> trabalhadas${R.taxa != null ? ` e <b>${Math.round(R.taxa)}%</b> resolvido na 1ª vez` : ""}.</p>
     <div class="wdest">
       <div><small>OS recebidas</small><b>${R.n}</b><span>${R.nFin} finalizadas · ${R.aberto} em aberto</span></div>
       <div><small>Horas de serviço</small><b>${fmtHoras(R.serv)}</b><span>de ${fmtHoras(R.trab)} trabalhadas</span></div>
@@ -810,6 +830,7 @@ function wDocIndividual() {
     <div class="wcompo"><span>Composição do tempo</span><div>${compo.filter((x) => x[1] > 0).map(([r, v, c]) => `<i style="flex:${v};background:${c}" title="${r}: ${fmtHoras(v)}"></i>`).join("")}</div>
       <p>${compo.map(([r, v, c]) => `<em><i style="background:${c}"></i>${r} <b>${Math.round((v / totC) * 100)}%</b> · ${fmtHoras(v)}</em>`).join("")}</p></div>
     <h3 class="wdoc-s">2. OS com ${esc(u.nome.split(" ")[0])} agora <em>${comEle.length}</em></h3>
+    <p class="wconc">${comEle.length ? `Hoje há <b>${comEle.length}</b> OS com ele: <b>${naoAt.length}</b> ainda não atendidas e <b>${mais(7)}</b> abertas há mais de 7 dias${mais(30) ? ` (<b>${mais(30)}</b> há mais de 30)` : ""}.` : "Nenhuma OS com ele agora. 👍"}</p>
     <div class="wdest w5">
       <div><small>Em aberto com ele</small><b>${comEle.length}</b><span>na fila, em andamento ou pausadas</span></div>
       <div><small>Não atendidas</small><b class="${naoAt.length ? "ruim" : ""}">${naoAt.length}</b><span>direcionadas e ainda não iniciadas</span></div>
@@ -821,15 +842,18 @@ function wDocIndividual() {
     ${wBarraIdade(comEle)}
     ${velhas.length ? `<table class="wt wvel"><thead><tr><th>OS</th><th>Aberta há</th><th>Granja · local</th><th>Serviço</th><th>Class.</th><th>Situação</th></tr></thead><tbody>${velhas.map((o) => `<tr><td><button class="wos" data-os="${o.id}">${osId(o.id)}</button></td><td><b class="${wDias(o) >= 7 ? "ruim" : ""}">${fmtMin(wDias(o) * 1440)}</b></td><td>${esc(nomeN(o.nucleo_id))} · ${localCurto(o.galpoes)}</td><td class="wdesc">${esc(o.descricao || "")}</td><td>${sev(o.prioridade)}</td><td>${stTag(o.status, o)}</td></tr>`).join("")}</tbody></table>${comEle.length > 6 ? `<p class="wnota">Mostrando as 6 mais antigas de ${comEle.length}.</p>` : ""}` : ""}
     <h3 class="wdoc-s">3. Evolução nos últimos 6 meses</h3>
-    ${wMeses(m6, [{ k: "rec", r: "Recebidas", c: "#D0D5DD" }, { k: "feitas", r: "Feitas (finalizadas)", c: "#344054" }, { k: "rej", r: "Rejeitadas (recusou)", c: "#C8102E" }, { k: "nao", r: "Não resolvidas", c: "#F08A93" }],
-      { k: "horas", r: "Horas trabalhadas", c: "#D9A441", fmt: (v) => `${Math.round(v)}h` })}
+    <p class="wconc">${(() => { const t = (k) => m6.reduce((q, m) => q + m[k], 0), a = m6[m6.length - 1], b = m6[m6.length - 2]; return `Em 6 meses: <b>${t("rec")}</b> recebidas, <b>${t("feitas")}</b> feitas, <b>${t("rej")}</b> recusadas e <b>${t("nao")}</b> não resolvidas.${b ? ` No último mês fez <b>${a.feitas}</b> (antes, <b>${b.feitas}</b>).` : ""}`; })()}</p>
+    ${wMeses(m6, [{ k: "rec", r: "Recebidas", c: "#CBD5E1" }, { k: "feitas", r: "Feitas (finalizadas)", c: "#334155" }, { k: "rej", r: "Rejeitadas (recusou)", c: "#F59E0B" }, { k: "nao", r: "Não resolvidas", c: "#DC2626" }],
+      { k: "horas", r: "Horas trabalhadas", c: "#C8102E", fmt: (v) => `${Math.round(v)}h` })}
+    <p class="wler">${ic("info")}<span><b>Como ler:</b> para cada mês, as barras mostram quantas OS ele recebeu (cinza claro), quantas terminou (grafite), quantas recusou (amarelo) e quantas o técnico disse que não resolveu (vermelho). A linha vermelha fina são as horas trabalhadas no mês (eixo da direita).</span></p>
     <table class="wt wm6"><thead><tr><th>Mês</th>${m6.map((m) => `<th class="n ${m.atual ? "on" : ""}">${m.lbl}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>
       ${[["Recebidas", "rec", (v) => v], ["Feitas", "feitas", (v) => v], ["Rejeitadas", "rej", (v) => v], ["Não resolvidas", "nao", (v) => v], ["Horas trabalhadas", "horas", (v) => fmtHoras(v * 60)]].map(([r, k, fm]) =>
         `<tr><td>${r}</td>${m6.map((m) => `<td class="n ${m.atual ? "on" : ""} ${["rej", "nao"].includes(k) && m[k] ? "ruim" : ""}">${fm(m[k])}</td>`).join("")}<td class="n"><b>${fm(m6.reduce((q, m) => q + m[k], 0))}</b></td></tr>`).join("")}</tbody></table>
-    <h3 class="wdoc-s">4. Comparação com a equipe</h3>${eqp.length > 1 ? cmpHtml : `<div class="wvazio">Só há um manutentor com atendimentos no período.</div>`}
+    <h3 class="wdoc-s">4. Comparação com a equipe</h3>
+    <p class="wconc">O traço preto em cada barra é a média da equipe: barra além do traço = acima da média. Em vermelho, quando está pior que a média.</p>${eqp.length > 1 ? cmpHtml : `<div class="wvazio">Só há um manutentor com atendimentos no período.</div>`}
     <h3 class="wdoc-s">5. Horas trabalhadas por ${f.mes ? "dia" : "mês"}</h3>${graf}
     <h3 class="wdoc-s">6. Atendimentos por granja</h3>
-    ${Object.keys(porNuc).length ? `<div class="wcols2">${wBarras(Object.values(porNuc).sort((a, b) => b.n - a.n).map((x) => ({ k: x.l, l: x.l, v: x.n, h: x.s })), { cor: "#475467", fmt: (v) => `${v} OS`, sub: (x) => `${fmtHoras(x.h)} de serviço` })}</div>` : `<div class="wvazio">Sem atendimentos no período.</div>`}
+    ${Object.keys(porNuc).length ? `<div class="wcols2">${wBarras(Object.values(porNuc).sort((a, b) => b.n - a.n).map((x) => ({ k: x.l, l: x.l, v: x.n, h: x.s })), { cor: "#64748B", fmt: (v) => `${v} OS`, sub: (x) => `${fmtHoras(x.h)} de serviço` })}</div>` : `<div class="wvazio">Sem atendimentos no período.</div>`}
     <h3 class="wdoc-s">7. Atendimentos detalhados <em>${R.n}</em></h3>
     ${R.n ? `<div class="wdetbox"><table class="wt wdet"><thead><tr><th>OS</th><th>Granja · local</th><th>Serviço</th><th>Class.</th><th>Datas</th><th class="n">Resposta</th><th class="n">Serviço</th><th>Outros tempos</th></tr></thead>
       <tbody>${R.ats.map((x) => { const [r, c] = wSit(x.a); return `<tr><td><button class="wos" data-os="${x.a.os_id}">${osId(x.a.os_id)}</button><span class="wres ${c} wsit">${r}</span></td><td>${esc(nomeN(x.o?.nucleo_id))} · ${localCurto(x.o?.galpoes)}</td>
@@ -845,29 +869,484 @@ function wDocIndividual() {
   </article>`;
   $("#wDoc").onclick = (e) => { const o = e.target.closest("[data-os]"); if (o) abrirOS(+o.dataset.os); };
 }
+
+/* ===== v9.9.3 · análises e relatório em slides (trazidos da prévia v11) ===== */
+const RW = { az: "#2F6FED", azc: "#BFD3FB", azm: "#7FA6F4", esc: "#1E3A8A", cinza: "#CBD5E1", cinzaE: "#94A3B8", verde: "#16A34A", ambar: "#F59E0B", verm: "#DC2626", roxo: "#8B5CF6", ciano: "#0EA5E9" };
+const RW_ET = [["gestor", "Encaminhar", "Gestor", RW.esc], ["fila", "Fila (até iniciar)", "Manutentor", RW.azc], ["des", "Deslocamento", "Manutentor", RW.ciano], ["mat", "Busca de material", "Manutentor", RW.ambar],
+  ["serv", "Execução", "Manutentor", RW.az], ["par", "Pausas", "Manutentor", RW.cinza], ["pred", "Serviço predial", "Pedreiro", "#A16207"], ["tec", "Confirmação", "Técnico", RW.roxo]];
+const RW_IDADE = [["até 3 dias", 0, 3, RW.azc], ["3 a 7 dias", 3, 7, RW.azm], ["7 a 14 dias", 7, 14, RW.az], ["14 a 30 dias", 14, 30, RW.esc], ["mais de 30 dias", 30, 1e9, RW.verm]];
+const RW_LEAD = [["até 4 h", 0, 240], ["4 a 8 h", 240, 480], ["8 a 24 h", 480, 1440], ["1 a 3 dias", 1440, 4320], ["3 a 7 dias", 4320, 10080], ["mais de 7 dias", 10080, 1e12]];
+const rwP = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+const rwQ = (arr, q) => { const v = arr.filter((x) => x != null && isFinite(x)).sort((a, b) => a - b); if (!v.length) return null; const i = (v.length - 1) * q, lo = Math.floor(i); return v[lo] + (v[Math.min(lo + 1, v.length - 1)] - v[lo]) * (i - lo); };
+const SIT_W = { "ABERTA": ["A direcionar", "#3B82F6"], "PENDENTE DE ATENDIMENTO": ["Pendente", "#F97316"], "DIRECIONADA": ["Direcionada", "#8B5CF6"], "EM ATENDIMENTO": ["Em atendimento", "#0EA5E9"],
+  "AGUARDANDO CONFIRMAÇÃO": ["Aguardando técnico", "#F59E0B"], "CONCLUÍDA": ["Concluída", "#22C55E"], "CANCELADA": ["Cancelada", "#6B7280"] };
+const sitW = (o) => o.predial && o.status === "DIRECIONADA" ? ["Serviço predial", "#A16207"] : o.pausada_em && o.status === "EM ATENDIMENTO" && !ehEtapa(o.pausa_motivo) ? ["Pausada", "#64748B"] : SIT_W[o.status] || [o.status, "#6B7280"];
+const RN = { ink: "#0F172A", ink2: "#334155", mut: "#64748B", line: "#E2E8F0", az: "#2563EB", azc: "#BFDBFE", azm: "#60A5FA", nav: "#1E3A8A", ok: "#15803D", okc: "#DCFCE7", at: "#B45309", atc: "#FEF3C7", rd: "#B91C1C", rdc: "#FEE2E2", cinza: "#CBD5E1" };
+// metas de prazo SUGERIDAS (corrido, da abertura até a confirmação do técnico) — validar com a gestão
+const RN_META = { EMERGENCIA: 8 * 60, ALTA: 48 * 60, MEDIA: 5 * 1440, BAIXA: 10 * 1440 };
+const rnMed = (l) => mediana(l.filter((x) => x != null && isFinite(x)));
+const rnLead = (o) => (o.confirmada_em ? wReal(o.aberta_em, o.confirmada_em) : null);
+const rnN = (v, d = 0) => (v == null || !isFinite(v) ? "—" : v.toLocaleString("pt-BR", { maximumFractionDigits: d, minimumFractionDigits: d }));
+const rnDia = (d) => d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+function rnDados(D) {
+  const { F } = D, agora = new Date(), ok = (o) => o.status !== "CANCELADA";
+  const fimP = agora < F.fim ? agora : F.fim, parcial = agora < F.fim && agora > F.ini, dur = fimP - F.ini;
+  const antIni = F.ant, antFim = parcial ? new Date(+F.ant + dur) : F.ini;
+  const todas = D.todas.filter(ok);
+  // meses (12) para tendência
+  const meses = []; for (let i = 11; i >= 0; i--) { const a = new Date(F.ini.getFullYear(), F.ini.getMonth() - i, 1), b = new Date(a.getFullYear(), a.getMonth() + 1, 1); meses.push([a, b > fimP ? fimP : b, MES3[a.getMonth()]]); }
+  const janela = (a, b) => {
+    const ab = todas.filter((o) => wDentro(o.aberta_em, a, b)), co = todas.filter((o) => wDentro(o.confirmada_em, a, b));
+    const noPrazo = co.filter((o) => o.prioridade && RN_META[o.prioridade]), dentro = noPrazo.filter((o) => rnLead(o) <= RN_META[o.prioridade]);
+    const av = D.A.filter((x) => wDentro(x.avaliado_em, a, b) && ["CONFIRMADO", "NAO_RESOLVIDO"].includes(x.resultado));
+    const fin = D.A.filter((x) => wDentro(x.finalizada_em, a, b)), t = fin.map((x) => D.tAt(x));
+    const serv = t.reduce((s, x) => s + x.serv, 0), trab = t.reduce((s, x) => s + x.serv + x.des + x.mat, 0);
+    const bl = todas.filter((o) => new Date(o.aberta_em) < b && !(o.confirmada_em && new Date(o.confirmada_em) < b));
+    return { ab: ab.length, co: co.length, bl: bl.length, lead: rnMed(co.map(rnLead)), ini: rnMed(ab.map((o) => o.min_ate_inicio)), prazo: noPrazo.length ? (dentro.length / noPrazo.length) * 100 : null, nPrazo: noPrazo.length,
+      retr: av.length ? (av.filter((x) => x.resultado === "NAO_RESOLVIDO").length / av.length) * 100 : null, serv, prod: trab ? (serv / trab) * 100 : null, idade: bl.length ? bl.reduce((s, o) => s + (b - new Date(o.aberta_em)) / 864e5, 0) / bl.length : null };
+  };
+  const cur = janela(F.ini, fimP), ant = janela(antIni, antFim), tri = meses.slice(-4, -1).map(([a, b]) => janela(a, parcial ? new Date(Math.min(+b, +a + dur)) : b));
+  const m3 = (k) => { const v = tri.map((x) => x[k]).filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
+  const serie = meses.map(([a, b]) => janela(a, b));
+  // semanas (12) para o fluxo
+  const sem = []; const fimS = new Date(fimP); fimS.setHours(23, 59, 59); const seg = new Date(fimS); seg.setDate(seg.getDate() - ((seg.getDay() + 6) % 7)); seg.setHours(0, 0, 0, 0);
+  for (let i = 11; i >= 0; i--) { const a = new Date(seg); a.setDate(a.getDate() - 7 * i); const b = new Date(a); b.setDate(b.getDate() + 7); sem.push({ a, b, rot: rnDia(a), ab: todas.filter((o) => wDentro(o.aberta_em, a, b)).length, co: todas.filter((o) => wDentro(o.confirmada_em, a, b)).length, bl: a > agora ? null : todas.filter((o) => new Date(o.aberta_em) < (b > agora ? agora : b) && !(o.confirmada_em && new Date(o.confirmada_em) < (b > agora ? agora : b))).length }); }
+  // janela estrutural: 90 dias
+  const j90 = new Date(fimP - 90 * 864e5), c90 = todas.filter((o) => wDentro(o.confirmada_em, j90, fimP)), a90 = todas.filter((o) => wDentro(o.aberta_em, j90, fimP));
+  const tr = c90.map((o) => temposResp(o, D.A, D.P));
+  const etapas = RW_ET.map(([k, r, q, c]) => ({ k, r, q, c, v: tr.length ? tr.reduce((s, x) => s + x[k], 0) / tr.length : 0 })).filter((e) => e.v > 0.5);
+  // prazo por classificação (período, com 90 dias de apoio)
+  const prazo = Object.keys(RN_META).map((p) => { const l = c90.filter((o) => o.prioridade === p), lp = todas.filter((o) => o.prioridade === p && wDentro(o.confirmada_em, F.ini, fimP));
+    const dentro = (x) => x.filter((o) => rnLead(o) <= RN_META[p]).length; return { p, n: l.length, pct: l.length ? (dentro(l) / l.length) * 100 : null, med: rnMed(l.map(rnLead)), p90: rwQ(l.map(rnLead), 0.9), nP: lp.length, pctP: lp.length ? (dentro(lp) / lp.length) * 100 : null }; });
+  // mapa granja × equipamento (90 dias)
+  const eqs = [...new Set(a90.map((o) => o.equipamento || "Outros"))], gs = [...new Set(a90.map((o) => o.nucleo_id))];
+  const cel = {}; a90.forEach((o) => { const k = `${o.nucleo_id}|${o.equipamento || "Outros"}`; cel[k] = (cel[k] || 0) + 1; });
+  const totG = (g) => a90.filter((o) => o.nucleo_id === g).length, totE = (e) => a90.filter((o) => (o.equipamento || "Outros") === e).length;
+  const gOrd = gs.sort((a, b) => totG(b) - totG(a)), eOrd = eqs.sort((a, b) => totE(b) - totE(a)).slice(0, 8);
+  // equipe (90 dias)
+  const mnts = Object.values(S.usuarios).filter((u) => u.perfis.includes("manutentor") && !u.excluido_em);
+  const equipe = mnts.map((u) => { const fin = D.A.filter((x) => x.manutentor_id === u.id && wDentro(x.finalizada_em, j90, fimP)), av = D.A.filter((x) => x.manutentor_id === u.id && wDentro(x.avaliado_em, j90, fimP) && ["CONFIRMADO", "NAO_RESOLVIDO"].includes(x.resultado));
+    const t = fin.map((x) => D.tAt(x)), serv = t.reduce((s, x) => s + x.serv, 0), trab = t.reduce((s, x) => s + x.serv + x.des + x.mat, 0);
+    return { u, fin: fin.length, horas: trab / 60, retr: av.length ? (av.filter((x) => x.resultado === "NAO_RESOLVIDO").length / av.length) * 100 : null, nav: av.length, prod: trab ? (serv / trab) * 100 : null, exec: fin.length ? serv / fin.length : null,
+      fila: D.abertos.filter((o) => { const q = comQuem(o, D.A); return q[0] === "manut" && q[1] === u.id; }).length }; }).filter((x) => x.fin || x.fila).sort((a, b) => b.fin - a.fin);
+  // backlog
+  const bk = D.abertos.map((o) => ({ o, d: wDias(o), q: comQuem(o, D.A) })).sort((a, b) => b.d - a.d);
+  const faixas = [["< 7 dias", 0, 7], ["7–30 dias", 7, 30], ["> 30 dias", 30, 1e9]];
+  const aging = [...Object.keys(PRIO), null].map((p) => ({ p, v: faixas.map(([, a, b]) => bk.filter((x) => (x.o.prioridade || null) === p && x.d >= a && x.d < b).length) })).filter((x) => x.v.some(Boolean));
+  return { F, fimP, parcial, cur, ant, m3, serie, meses, sem, j90, c90, a90, etapas, tr, prazo, cel, gOrd, eOrd, totG, totE, equipe, bk, aging, faixas };
+}
+function rnInsights(R) {
+  const L = [], { cur, ant } = R, p = (a, b) => (b ? Math.round(((a - b) / b) * 100) : null);
+  const dA = p(cur.ab, ant.ab); if (dA != null && Math.abs(dA) >= 15) L.push({ s: dA > 0 ? 2 : 0, t: `<b>Demanda ${dA > 0 ? "subiu" : "caiu"} ${Math.abs(dA)}%</b>: ${cur.ab} OS abertas contra ${ant.ab} no mesmo intervalo do período anterior.` });
+  const saldo = cur.co - cur.ab; L.push({ s: saldo < 0 ? 2 : 0, t: saldo < 0 ? `<b>A fila está crescendo</b>: entraram ${cur.ab} OS e saíram ${cur.co} no período (saldo de ${saldo}). Backlog hoje: ${R.bk.length} OS.` : `<b>A equipe está vencendo a fila</b>: saíram ${cur.co} OS para ${cur.ab} que entraram. Backlog hoje: ${R.bk.length} OS.` });
+  const tot = R.etapas.reduce((s, e) => s + e.v, 0), top = [...R.etapas].sort((a, b) => b.v - a.v)[0];
+  if (top && tot) L.push({ s: top.v / tot > 0.35 ? 2 : 1, t: `<b>Maior gargalo: ${top.r.toLowerCase()} (${top.q.toLowerCase()})</b> — ${Math.round((top.v / tot) * 100)}% do tempo médio da OS, ${fmtMin(top.v)} de ${fmtMin(tot)}. Base: ${R.tr.length} OS concluídas em 90 dias.` });
+  const pior = R.prazo.filter((x) => x.n >= 3 && x.pct != null).sort((a, b) => a.pct - b.pct)[0];
+  if (pior && pior.pct < 80) L.push({ s: pior.pct < 60 ? 3 : 2, t: `<b>${PRIO[pior.p].rot}: só ${Math.round(pior.pct)}% no prazo sugerido</b> (${fmtMin(RN_META[pior.p])}). Mediana real: ${fmtMin(pior.med)}.` });
+  const velhas = R.bk.filter((x) => x.d >= 30); if (velhas.length) L.push({ s: 3, t: `<b>${velhas.length} OS com mais de 30 dias em aberto</b> — a mais antiga é ${osId(velhas[0].o.id)} (${Math.floor(velhas[0].d)} dias, ${esc(nomeN(velhas[0].o.nucleo_id))}). Precisa de decisão.` });
+  const hot = Object.entries(R.cel).sort((a, b) => b[1] - a[1])[0]; if (hot && hot[1] >= 2) { const [g, e] = hot[0].split("|"); L.push({ s: 1, t: `<b>Reincidência: ${esc(e)} em ${esc(nomeN(+g))}</b> — ${hot[1]} OS em 90 dias. Candidato a preventiva ou troca.` }); }
+  return L.sort((a, b) => b.s - a.s).slice(0, 5);
+}
+const DK = { az: "#334155", azc: "#E2E8F0", azm: "#CBD5E1", ci: "#64748B", vd: "#10B981", vdc: "#D1FAE5", am: "#F59E0B", amc: "#FEF3C7", vm: "#EF4444", vmc: "#FEE2E2", tx: "#0F172A", t2: "#475569", t3: "#94A3B8", ln: "#E2E8F0", sf: "#F8FAFC",
+  gestor: "#1E293B", manut: "#64748B", tec: "#8A97AB" };
+const dkMesC = (d) => d.toLocaleDateString("pt-BR", { day: "numeric", month: "short" }).replace(".", "");
+const dkN = (v, d = 0) => (v == null || !isFinite(v) ? "—" : v.toLocaleString("pt-BR", { maximumFractionDigits: d, minimumFractionDigits: d }));
+const dkChip = (cur, ant, bomSobe, base, fmt = (x) => dkN(x)) => {
+  if (cur == null || ant == null || !isFinite(ant)) return `<span class="dk-chip">sem comparação</span>`;
+  if (ant === 0 && cur === 0) return `<span class="dk-chip">igual ${base}</span>`;
+  const d = ant ? Math.round(((cur - ant) / Math.abs(ant)) * 100) : 100, bom = d === 0 ? null : (d > 0) === bomSobe;
+  return `<span class="dk-chip ${bom == null ? "" : bom ? "bom" : "ruim"}" title="antes: ${fmt(ant)}">${d > 0 ? "▲" : d < 0 ? "▼" : "="} ${Math.abs(d)}% ${base} · ${bom == null ? "estável" : bom ? "melhorou" : "piorou"}</span>`;
+};
+const dkTopo = (rod, n, tot) => `<div class="dk-top"><img src="${C.LOGO}" alt=""><div><b>${esc(C.NOME_EMPRESA)}</b><small>Sistema OS Granjas · Relatório consolidado de manutenção</small></div>
+  <dl><dt>Período</dt><dd>${rod}</dd><dt>Página</dt><dd>${n} de ${tot}</dd></dl></div>`;
+const dkRod = () => `<footer class="dk-f"><span>Emitido em ${new Date().toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })} por ${esc(S.eu.nome)} · dados do sistema OS Granjas</span><span>Uso interno</span></footer>`;
+function dkSlide(n, tot, kicker, titulo, corpo, { ler = "", sig = [], cls = "", rod } = {}) {
+  return `<section class="dk-s ${cls}" data-i="${n}"><div class="dk-in">${dkTopo(rod, n, tot)}
+    <header class="dk-h"><span class="dk-k"><em>${String(n - 1).padStart(2, "0")}</em>${kicker}</span><h2>${titulo}</h2></header>
+    <div class="dk-b ${sig.length || ler ? "com-lado" : ""}"><div class="dk-v">${corpo}</div>
+      ${sig.length || ler ? `<aside class="dk-lado">${ler ? `<div class="dk-ler"><b>${ic("info")}Como ler</b><p>${ler}</p></div>` : ""}${sig.length ? `<div class="dk-sig"><b>O que isso significa</b><ul>${sig.map((x) => `<li>${x}</li>`).join("")}</ul></div>` : ""}</aside>` : ""}</div>
+    ${dkRod()}</div></section>`;
+}
+function rsMeses(D, n = 12) {
+  const ref = D.f.mes ? new Date(D.F.ini) : new Date(Math.min(Date.now(), +D.F.fim - 1)), out = [];
+  const nrSet = new Set(D.A.filter((a) => a.resultado === "NAO_RESOLVIDO").map((a) => a.os_id));
+  for (let i = n - 1; i >= 0; i--) { const a = new Date(ref.getFullYear(), ref.getMonth() - i, 1), b = new Date(a.getFullYear(), a.getMonth() + 1, 1), l = D.todas.filter((o) => wDentro(o.aberta_em, a, b));
+    out.push({ lbl: `${MES3[a.getMonth()]}${a.getMonth() === 0 ? "/" + String(a.getFullYear()).slice(2) : ""}`, rot: `${MESES[a.getMonth()]}/${a.getFullYear()}`, ab: l.filter((o) => o.status !== "CANCELADA").length, res: l.filter((o) => o.status === "CONCLUÍDA").length,
+      aberto: l.filter((o) => ABERTOS.includes(o.status)).length, canc: l.filter((o) => o.status === "CANCELADA").length, nr: l.filter((o) => nrSet.has(o.id)).length }); }
+  return out;
+}
+function dkSlides(R) {
+  const { cur, ant, F } = R, porMes = !!R.f?.mes, mes = porMes ? MESES[F.ini.getMonth()] : "Ano", mesA = porMes ? MESES[F.ant.getMonth()] : String(F.ant.getFullYear());
+  const per = R.parcial ? (porMes ? `1 a ${R.fimP.getDate()} de ${mes.toLowerCase()}` : `1º de janeiro a ${dkMesC(R.fimP)}`) : porMes ? mes : `ano de ${F.ini.getFullYear()}`, base = porMes ? `vs ${mesA.toLowerCase().slice(0, 3)}` : `vs ${mesA}`;
+  const filt = `${R.f?.nuc ? nomeN(+R.f.nuc) : "Todas as granjas"}${R.f?.tipo ? ` · só ${R.f.tipo === "PREVENTIVA" ? "preventivas" : "corretivas"}` : ""}`;
+  const rod = `${mes} ${F.ini.getFullYear()}${R.parcial ? ` (até ${dkMesC(R.fimP)})` : ""}`;
+  const L = []; const add = (k, t, c, o = {}) => L.push([k, t, c, o]);
+  // ---------- 1 · capa
+  const kp = [["OS abertas", dkN(cur.ab), dkChip(cur.ab, ant.ab, false, base), "demanda que chegou"], ["OS concluídas", dkN(cur.co), dkChip(cur.co, ant.co, true, base), "confirmadas pelo técnico"],
+    ["Tempo até concluir", fmtMin(cur.lead), dkChip(cur.lead, ant.lead, false, base, fmtMin), "mediana, da abertura à confirmação"], ["Em aberto agora", dkN(R.bk.length), `<span class="dk-chip ${R.bk.filter((x) => x.d >= 7).length ? "ruim" : "bom"}">${R.bk.filter((x) => x.d >= 7).length} há mais de 7 dias</span>`, "fila de hoje"]];
+  L.push(["capa", `<div class="dk-capa"><div class="dk-capa-t"><span class="dk-k">Relatório consolidado de manutenção · granjas</span><h1>${porMes ? `${mes} de ${F.ini.getFullYear()}` : `Ano de ${F.ini.getFullYear()}`}</h1>
+      <p>${R.parcial ? `Período parcial: <b>${per}</b>, comparado com o mesmo intervalo de ${porMes ? mesA.toLowerCase() : mesA}.` : `${porMes ? "Mês fechado" : "Ano fechado"}, comparado com ${porMes ? mesA.toLowerCase() : mesA}.`} ${esc(filt)}.</p></div>
+    <div class="dk-capa-k">${kp.map(([r, v, c, s]) => `<div><small>${r}</small><b>${v}</b><em>${s}</em>${c}</div>`).join("")}</div></div>`]);
+  // ---------- 2 · em 1 minuto
+  const ins = rnInsights(R), icn = ["check", "info", "alert", "alert"], tom = ["bom", "info", "at", "rd"];
+  add("Resumo", "O mês em 1 minuto", `<div class="dk-res">${ins.map((x, i) => `<div class="dk-ri ${tom[x.s]}"><span class="dk-rn">${i + 1}</span><span class="dk-ric">${ic(icn[x.s])}</span><p>${x.t}</p></div>`).join("")}</div>`,
+    { ler: "Os pontos estão em ordem de importância. <b style='color:#EF4444'>Vermelho</b> pede decisão, <b style='color:#F59E0B'>amarelo</b> pede atenção, <b>cinza</b> é informação e <b style='color:#10B981'>verde</b> é positivo.", cls: "" });
+  // ---------- 3 · demanda × entrega (12 semanas)
+  const S12 = R.sem, tE = S12.reduce((s, x) => s + x.ab, 0), tS = S12.reduce((s, x) => s + x.co, 0), cap = tE ? Math.round((tS / tE) * 100) : null;
+  const W = 820, H = 380, pl = 30, pr = 16, pt = 40, pb = 64, gw = (W - pl - pr) / S12.length, mx = Math.max(4, ...S12.map((x) => Math.max(x.ab, x.co))) * 1.18, y = (v) => pt + (H - pt - pb) * (1 - v / mx), bw = Math.min(22, gw * 0.32);
+  const pico = S12.reduce((a, x, i) => (x.ab > S12[a].ab ? i : a), 0);
+  const sv3 = `<svg viewBox="0 0 ${W} ${H}" class="dk-svg">${[0, 0.5, 1].map((q) => `<line x1="${pl}" x2="${W - pr}" y1="${y((mx / 1.18) * q)}" y2="${y((mx / 1.18) * q)}" class="g"/>`).join("")}
+    ${S12.map((s, i) => { const x0 = pl + gw * i + gw / 2, sd = s.co - s.ab, atual = s.b > new Date(); return `<g class="${atual ? "parc" : ""}">
+      <rect x="${x0 - bw - 2}" y="${y(s.ab)}" width="${bw}" height="${H - pb - y(s.ab)}" rx="4" fill="${DK.azm}"/><rect x="${x0 + 2}" y="${y(s.co)}" width="${bw}" height="${H - pb - y(s.co)}" rx="4" fill="${DK.az}"/>
+      <text x="${x0 - bw / 2 - 2}" y="${y(s.ab) - 6}" text-anchor="middle" class="vl s">${s.ab || ""}</text><text x="${x0 + bw / 2 + 2}" y="${y(s.co) - 6}" text-anchor="middle" class="vl s d">${s.co || ""}</text>
+      <text x="${x0}" y="${H - pb + 18}" text-anchor="middle" class="ax">${s.rot}${atual ? "*" : ""}</text>
+      <rect x="${x0 - 17}" y="${H - pb + 28}" width="34" height="20" rx="10" fill="${sd < 0 ? DK.vmc : sd > 0 ? DK.vdc : DK.sf}"/><text x="${x0}" y="${H - pb + 42}" text-anchor="middle" class="sd ${sd < 0 ? "neg" : sd > 0 ? "pos" : ""}">${sd > 0 ? "+" : ""}${sd}</text></g>`; }).join("")}
+    ${(() => { const x0 = pl + gw * pico + gw / 2; return `<g class="ann"><line x1="${x0}" x2="${x0}" y1="${y(S12[pico].ab) - 22}" y2="${pt - 18}" /><text x="${x0 + (pico > 8 ? -6 : 6)}" y="${pt - 22}" text-anchor="${pico > 8 ? "end" : "start"}">semana com mais OS: ${S12[pico].ab}</text></g>`; })()}</svg>
+    <div class="dk-leg"><span><i style="background:${DK.azm}"></i>Entraram</span><span><i style="background:${DK.az}"></i>Saíram (concluídas)</span><span><i class="pill"></i>Saldo da semana: <b class="pos">verde</b> = a fila diminuiu · <b class="neg">vermelho</b> = cresceu</span>${S12.some((s) => s.b > new Date()) ? "<span>* semana em andamento</span>" : ""}</div>`;
+  add("Demanda × entrega · últimas 12 semanas", cap == null ? "Sem movimento nas últimas 12 semanas" : `Para cada 10 OS que entraram, a equipe concluiu ${dkN(cap / 10, 1)} — ${cap >= 100 ? "a fila está diminuindo" : "a fila está crescendo"}`, sv3,
+    { ler: "Cada semana tem duas barras: <b>cinza claro</b> é o que entrou, <b>grafite</b> é o que foi concluído. A bolinha embaixo é a diferença entre as duas.", sig: [`Entraram <b>${tE}</b> e saíram <b>${tS}</b> OS (${dkN(tE / 12, 1)} × ${dkN(tS / 12, 1)} por semana).`, `Hoje há <b>${R.bk.length}</b> OS em aberto — no ritmo atual, levaria <b>${tS ? dkN(R.bk.length / (tS / 12), 1) : "—"} semanas</b> para zerar sem novas OS.`] });
+  // ---------- 3b · OS abertas em cada mês: quantas já foram resolvidas
+  const RM = rsMeses(R.D), tAb = RM.reduce((s, m) => s + m.ab, 0), tPend = RM.reduce((s, m) => s + m.aberto, 0), velhoP = RM.slice(0, -2).reduce((s, m) => s + m.aberto, 0);
+  const mxM = Math.max(3, ...RM.map((m) => m.ab + m.canc)) * 1.15, W2 = 820, H2 = 360, p2 = 30, b2 = 46, gw2 = (W2 - p2 - 10) / RM.length, bw2 = Math.min(40, gw2 * 0.6), y2 = (v) => (H2 - 30 - b2) * (v / mxM);
+  const rsv = `<svg viewBox="0 0 ${W2} ${H2}" class="dk-svg">${[0, 0.5, 1].map((q) => `<line x1="${p2}" x2="${W2 - 10}" y1="${H2 - b2 - y2((mxM / 1.15) * q)}" y2="${H2 - b2 - y2((mxM / 1.15) * q)}" class="g"/><text x="${p2 - 6}" y="${H2 - b2 - y2((mxM / 1.15) * q) + 4}" text-anchor="end" class="ax">${Math.round((mxM / 1.15) * q)}</text>`).join("")}
+    ${RM.map((m, i) => { const x0 = p2 + gw2 * i + gw2 / 2 - bw2 / 2; let yy = H2 - b2; const seg = [[m.res, DK.vd, "#fff"], [m.aberto, DK.am, "#78350F"], [m.canc, "#CBD5E1", "#334155"]].map(([v, c, tc]) => { if (!v) return ""; const h = y2(v); yy -= h; return `<rect x="${x0}" y="${yy}" width="${bw2}" height="${h}" fill="${c}"/>${h >= 15 ? `<text x="${x0 + bw2 / 2}" y="${yy + h / 2 + 4}" text-anchor="middle" class="sd" style="fill:${tc}">${v}</text>` : ""}`; }).join("");
+      return `<g><title>${m.rot}: ${m.ab} abertas · ${m.res} resolvidas · ${m.aberto} ainda em aberto · ${m.canc} canceladas${m.nr ? ` · ${m.nr} tiveram retrabalho` : ""}</title>${seg}<text x="${x0 + bw2 / 2}" y="${yy - 6}" text-anchor="middle" class="vl">${m.ab + m.canc}</text>
+        <text x="${x0 + bw2 / 2}" y="${H2 - b2 + 18}" text-anchor="middle" class="ax">${m.lbl}</text>${m.nr ? `<text x="${x0 + bw2 / 2}" y="${H2 - b2 + 34}" text-anchor="middle" class="sd neg">↺${m.nr}</text>` : ""}</g>`; }).join("")}</svg>
+    <div class="dk-leg"><span><i style="background:${DK.vd}"></i>Já resolvidas</span><span><i style="background:${DK.am}"></i>Ainda em aberto hoje</span><span><i style="background:#CBD5E1"></i>Canceladas</span><span><b class="neg">↺</b> tiveram retrabalho (técnico disse “não resolvido” ao menos 1 vez)</span></div>`;
+  add("Abertas × resolvidas · por mês de abertura", tPend ? `Das ${tAb} OS abertas nos últimos 12 meses, ${tPend} ainda não foram resolvidas${velhoP ? ` — ${velhoP} delas são de mais de 2 meses atrás` : ""}` : `Todas as ${tAb} OS abertas nos últimos 12 meses já foram resolvidas ou canceladas`, rsv,
+    { ler: "Cada barra é um mês, pela data em que a OS foi <b>aberta</b>. O número em cima é o total aberto naquele mês; as cores mostram como essas OS estão <b>hoje</b>.", sig: [`Quanto mais <b style="color:#D97706">amarelo</b> em meses antigos, mais OS esquecidas na fila.`, `${RM.reduce((s, m) => s + m.nr, 0)} OS dos últimos 12 meses precisaram voltar para o manutentor (retrabalho).`] });
+  // ---------- 4 · prazo
+  const PZ = Object.keys(RN_META).map((p) => { const l = R.c90.filter((o) => o.prioridade === p), ok = l.filter((o) => rnLead(o) <= RN_META[p]).length; return { p, n: l.length, ok, fora: l.length - ok, med: rnMed(l.map(rnLead)) }; });
+  const tN = PZ.reduce((s, x) => s + x.n, 0), tOk = PZ.reduce((s, x) => s + x.ok, 0), pior = PZ.filter((x) => x.n >= 3).sort((a, b) => a.ok / a.n - b.ok / b.n)[0];
+  const pz = `<div class="dk-pz"><div class="dk-pz-big"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" fill="none" stroke="${DK.vmc}" stroke-width="14"/><circle cx="60" cy="60" r="50" fill="none" stroke="${DK.vd}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${(tN ? tOk / tN : 0) * 314} 314" transform="rotate(-90 60 60)"/></svg>
+      <div><b>${tN ? Math.round((tOk / tN) * 100) : "—"}%</b><span>no prazo</span><small>${tOk} de ${tN} OS</small></div></div>
+    <div class="dk-pz-l">${PZ.map((x) => `<div class="dk-pzr"><div class="dk-pzr-h"><span class="ow-pl" style="--c:${PCOR[x.p]}">${PRIO[x.p].rot}</span><span class="dk-meta">meta: até ${fmtMin(RN_META[x.p])}</span><span class="grow"></span><b class="${x.n && x.ok / x.n >= 0.8 ? "pos" : x.n && x.ok / x.n >= 0.6 ? "at" : "neg"}">${x.n ? Math.round((x.ok / x.n) * 100) + "%" : "—"}</b></div>
+      <div class="dk-pzb">${x.n ? `${x.ok ? `<i class="ok" style="flex:${x.ok}">${x.ok} no prazo</i>` : ""}${x.fora ? `<i class="fo" style="flex:${x.fora}">${x.fora} fora</i>` : ""}` : `<i class="nd">sem OS concluídas</i>`}</div>
+      <small>tempo típico (mediana): <b>${fmtMin(x.med)}</b></small></div>`).join("")}</div></div>`;
+  add("Prazo · OS concluídas nos últimos 90 dias", tN ? `${Math.round((tOk / tN) * 100)}% das OS terminaram dentro da meta${pior && pior.ok / pior.n < 0.8 ? ` — ${PRIO[pior.p].rot} é o ponto fraco` : ""}` : "Sem OS concluídas nos últimos 90 dias", pz,
+    { ler: "Cada barra é uma classificação: a parte <b style='color:#10B981'>verde</b> são as OS que terminaram dentro da meta, a <b style='color:#EF4444'>vermelha</b> as que passaram. Conta da abertura até a confirmação do técnico.", sig: [pior ? `${PRIO[pior.p].rot}: ${pior.fora} de ${pior.n} OS passaram da meta de ${fmtMin(RN_META[pior.p])}; o tempo típico foi ${fmtMin(pior.med)}.` : "Nenhuma classificação com volume suficiente para comparar.", "<em>As metas são sugestões para discussão, ainda não são oficiais.</em>"] });
+  // ---------- 5 · jornada da OS
+  const E = R.etapas, totE = E.reduce((s, e) => s + e.v, 0) || 1, grp = (q) => E.filter((e) => (q === "Manutentor" ? ["Manutentor", "Pedreiro"].includes(e.q) : e.q === q)).reduce((s, e) => s + e.v, 0);
+  const corQ = { Gestor: DK.gestor, Manutentor: DK.manut, Pedreiro: DK.manut, Técnico: DK.tec }, topE = [...E].sort((a, b) => b.v - a.v)[0];
+  const jor = `<div class="dk-jor"><div class="dk-jor-m"><span>Aberta</span><span>Confirmada</span></div>
+      <div class="dk-jor-b">${E.map((e) => { const w = (e.v / totE) * 100; return `<div class="dk-js ${e === topE ? "top" : ""}" style="flex:${e.v};--c:${corQ[e.q]};--o:${e.k === "fila" || e.k === "par" ? 0.45 : e.k === "des" || e.k === "mat" ? 0.7 : 1}" title="${e.r}: ${fmtMin(e.v)}">${w >= 9 ? `<b>${fmtMin(e.v)}</b><small>${e.r}</small>` : ""}</div>`; }).join("")}</div>
+      <div class="dk-jor-pq">${E.filter((e) => (e.v / totE) * 100 < 9).map((e) => `<span><i style="background:${corQ[e.q]};opacity:${e.k === "par" ? 0.45 : 0.7}"></i>${e.r}: <b>${fmtMin(e.v)}</b></span>`).join("")}</div>
+      <div class="dk-jor-q">${[["Gestor", "encaminhar e classificar"], ["Manutentor", "fila, deslocamento, material, execução e pausas"], ["Técnico", "conferir e confirmar o serviço"]].map(([q, s]) => { const v = grp(q); return `<div style="--c:${corQ[q]}"><small>Com o ${q.toLowerCase()}</small><b>${fmtMin(v)}</b><div class="dk-bar"><i style="width:${(v / totE) * 100}%"></i></div><span>${Math.round((v / totE) * 100)}% do tempo · ${s}</span></div>`; }).join("")}</div></div>`;
+  add("A jornada de uma OS · média dos últimos 90 dias", topE ? `Uma OS leva em média ${fmtMin(totE)} — a maior parte (${Math.round((topE.v / totE) * 100)}%) é ${topE.r.toLowerCase()}, com o ${topE.q.toLowerCase()}` : "Sem dados suficientes", jor,
+    { ler: "A faixa vai da abertura (esquerda) até a confirmação (direita). O tamanho de cada pedaço é proporcional ao tempo. Cor indica quem é o responsável naquele momento.", sig: topE ? [`Reduzir <b>${topE.r.toLowerCase()}</b> pela metade encurtaria a OS em <b>${fmtMin(topE.v / 2)}</b>.`, `Base: ${R.tr.length} OS concluídas. Tempos em horas úteis do expediente (Emergência e Alta: corrido).`] : [] });
+  // ---------- 6 · onde quebra
+  const G = R.gOrd.slice(0, 8).map((g) => ({ g, n: R.totG(g) })), mxG = Math.max(1, ...G.map((x) => x.n));
+  const hot = Object.entries(R.cel).filter(([, v]) => v >= 2).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const qb = `<div class="dk-qb"><div><h4>OS por granja</h4>${G.map((x, i) => `<div class="dk-rk"><span class="dk-rkn">${i + 1}</span><span class="l">${esc(nomeN(x.g))}</span><span class="t"><i style="width:${(x.n / mxG) * 100}%;opacity:${1 - i * 0.08}"></i></span><b>${x.n}</b></div>`).join("")}</div>
+    <div><h4>Pontos que mais se repetem</h4>${hot.length ? hot.map(([k, v]) => { const [g, e] = k.split("|"); return `<div class="dk-hot"><b>${v}<small>OS</small></b><div><strong>${esc(e)}</strong><span>${esc(nomeN(+g))}</span></div><em>avaliar preventiva</em></div>`; }).join("") : `<p class="dk-vz">Nenhuma repetição relevante.</p>`}</div></div>`;
+  add("Onde a manutenção é mais chamada · últimos 90 dias", G.length ? `${esc(nomeN(G[0].g))} lidera com ${G[0].n} OS${hot[0] ? `; ${esc(hot[0][0].split("|")[1]).toLowerCase()} em ${esc(nomeN(+hot[0][0].split("|")[0]))} é o problema que mais se repete` : ""}` : "Sem OS nos últimos 90 dias", qb,
+    { sig: [`As ${Math.min(3, G.length)} primeiras granjas somam <b>${R.a90.length ? Math.round((G.slice(0, 3).reduce((s, x) => s + x.n, 0) / R.a90.length) * 100) : 0}%</b> das ${R.a90.length} OS.`, "Repetição no mesmo equipamento e granja indica causa que não foi resolvida — candidata a preventiva ou troca."] });
+  // ---------- 7 · equipe
+  const EQ = R.equipe, mxF = Math.max(1, ...EQ.map((x) => x.fin)), mxH = Math.max(1, ...EQ.map((x) => x.horas)), mxX = Math.max(1, ...EQ.map((x) => x.exec || 0));
+  const md = (k) => { const v = EQ.map((x) => x[k]).filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
+  const met = (rot, v, mxv, mdv, fmt, ruim = false) => `<div class="dk-m"><small>${rot}</small><b class="${ruim ? "neg" : ""}">${fmt(v)}</b><div class="dk-bar"><i style="width:${v == null ? 0 : Math.min(100, (v / mxv) * 100)}%;${ruim ? `background:${DK.vm}` : ""}"></i>${mdv != null ? `<s style="left:${Math.min(100, (mdv / mxv) * 100)}%"></s>` : ""}</div></div>`;
+  const eqv = `<div class="dk-eq" style="--n:${Math.min(4, EQ.length || 1)}">${EQ.map((x) => `<div class="dk-pc"><header>${av(x.u.id)}<div><b>${esc(x.u.nome)}</b><small>${x.fila} na fila agora</small></div></header>
+      ${met("Atendimentos finalizados", x.fin, mxF, md("fin"), (v) => dkN(v))}${met("Horas trabalhadas", x.horas, mxH, md("horas"), (v) => dkN(v, 1) + " h")}${met("Execução média por OS", x.exec, mxX, md("exec"), fmtMin)}${met("Retrabalho", x.retr, 30, 10, (v) => (v == null ? "—" : Math.round(v) + "%"), (x.retr || 0) > 10)}</div>`).join("")}</div>`;
+  add("Equipe · últimos 90 dias", EQ.length ? `${EQ.length} manutentores finalizaram ${EQ.reduce((s, x) => s + x.fin, 0)} atendimentos em 90 dias` : "Sem atendimentos nos últimos 90 dias", eqv,
+    { ler: "Cada cartão é uma pessoa. A barra mostra o valor dela; o <b>traço vertical</b> marca a média da equipe (no retrabalho, a meta sugerida de 10%).", sig: ["Use como leitura de padrão — volume depende do tipo de serviço que cada um recebe."] });
+  // ---------- 7b · recusas, não resolvidas e canceladas
+  const D0 = R.D, avP = D0.A.filter((a) => wDentro(a.avaliado_em, F.ini, R.fimP)), canc = D0.periodo.filter((o) => o.status === "CANCELADA");
+  const tiposR = [["NAO_RESOLVIDO", "Técnico: não resolvido", DK.vm], ["RECUSADO", "Recusada pelo manutentor", DK.am], ["DEVOLVIDO", "Devolvida ao gestor", "#94A3B8"]].map(([k, r, c]) => ({ k, r, c, l: avP.filter((a) => a.resultado === k) }));
+  const motC = {}; canc.forEach((o) => { const m = MOTIVO_CANC[o.cancel_motivo] || "Sem motivo informado"; motC[m] = (motC[m] || 0) + 1; });
+  const ult = [...avP.filter((a) => ["NAO_RESOLVIDO", "RECUSADO", "DEVOLVIDO"].includes(a.resultado))].sort((a, b) => new Date(b.avaliado_em) - new Date(a.avaliado_em)).slice(0, 4);
+  const nrv = `<div class="dk-nr"><div class="dk-nr-k">${tiposR.map((x) => `<div style="--c:${x.c}"><b>${x.l.length}</b><span>${x.r}</span></div>`).join("")}<div style="--c:#64748B"><b>${canc.length}</b><span>OS canceladas</span></div></div>
+    <div class="dk-nr-g"><div><h4>Últimas ocorrências</h4>${ult.length ? ult.map((a) => { const t = tiposR.find((x) => x.k === a.resultado), o = D0.os.get(a.os_id) || {}; return `<div class="dk-oc" style="--c:${t.c}"><div><b>${osId(a.os_id)} · ${t.r}</b><small>${esc(nomeU(a.manutentor_id))} · ${fmtDH(a.avaliado_em)} · ${esc(o.descricao || o.equipamento || "")}</small>${a.motivo_recusa || (a.resultado === "NAO_RESOLVIDO" && D0.obsNao(a)) ? `<em>“${esc(a.motivo_recusa || D0.obsNao(a))}”</em>` : ""}</div></div>`; }).join("") : `<p class="dk-vz">Nenhuma no período. 👍</p>`}</div>
+      <div><h4>Canceladas por motivo</h4>${Object.keys(motC).length ? Object.entries(motC).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<div class="dk-rk"><span class="dk-rkn"></span><span class="l" title="${esc(m)}">${esc(m)}</span><span class="t"><i style="width:${(n / Math.max(...Object.values(motC))) * 100}%;background:#94A3B8"></i></span><b>${n}</b></div>`).join("") : `<p class="dk-vz">Nenhuma cancelada no período.</p>`}</div></div></div>`;
+  const nTot = tiposR.reduce((s, x) => s + x.l.length, 0);
+  add(`Recusas, não resolvidas e canceladas · ${per}`, nTot ? `${nTot} atendimento(s) voltaram sem solução no período — ${tiposR[0].l.length} o técnico disse que não resolveu` : "Nenhum atendimento voltou sem solução no período", nrv,
+    { ler: "Contam os atendimentos avaliados no período. <b style='color:#EF4444'>Não resolvido</b> = o técnico conferiu e o problema continuou. <b style='color:#D97706'>Recusada</b> = o manutentor devolveu a OS antes de fazer.", sig: ["Não resolvidos geram retrabalho: a OS volta para a fila e o prazo aumenta.", "Canceladas ficam fora dos outros indicadores."] });
+  // ---------- 8 · backlog
+  const fx = [["até 7 dias", 0, 7, "#DBEAFE", "#1E40AF"], ["7 a 14 dias", 7, 14, DK.amc, "#92400E"], ["14 a 30 dias", 14, 30, "#FED7AA", "#9A3412"], ["mais de 30 dias", 30, 1e9, DK.vmc, "#991B1B"]].map(([r, a, b, bg, c]) => ({ r, n: R.bk.filter((x) => x.d >= a && x.d < b).length, bg, c }));
+  const crit = R.bk.filter((x) => x.d >= 30 || x.o.prioridade === "EMERGENCIA" || (x.o.prioridade === "ALTA" && x.d >= 2) || x.d >= 7).slice(0, 6);
+  const naoAt = R.bk.filter((x) => ["ABERTA", "DIRECIONADA", "PENDENTE DE ATENDIMENTO"].includes(x.o.status)).length;
+  const bkv = `<div class="dk-bk"><div class="dk-fx">${fx.map((x) => `<div style="background:${x.bg};color:${x.c}"><b>${x.n}</b><span>${x.r}</span></div>`).join("")}</div>
+    <p class="dk-bkn"><b>${naoAt}</b> dessas OS ainda <b>não foram atendidas</b> — nenhum manutentor começou o serviço (a direcionar, na fila ou devolvidas).</p>
+    <h4>Precisam de decisão</h4><div class="dk-cr">${crit.length ? crit.map((x) => { const [sr, sc] = sitW(x.o); return `<div data-os="${x.o.id}"><span class="dk-cd ${x.d >= 30 ? "neg" : x.d >= 7 ? "at" : ""}">${x.d >= 1 ? Math.floor(x.d) + " d" : fmtMin(x.d * 1440)}</span><div><b>${esc(x.o.descricao || x.o.equipamento || "")}</b><small>${osId(x.o.id)} · ${esc(nomeN(x.o.nucleo_id))} · ${x.o.prioridade ? PRIO[x.o.prioridade].rot : "a classificar"} · com ${x.q[0] === "gestor" ? "gestor" : esc(nomeU(x.q[1]))}</small></div><span class="ow-st" style="--c:${sc}">${sr}</span></div>`; }).join("") : `<p class="dk-vz">Nenhuma OS crítica.</p>`}</div></div>`;
+  add("O que está em aberto · situação de hoje", `${R.bk.length} OS em aberto — ${fx[1].n + fx[2].n + fx[3].n} há mais de 7 dias, ${fx[3].n} há mais de 30`, bkv, { ler: "Os blocos separam as OS em aberto pela idade. Abaixo, as mais antigas ou urgentes para decidir na reunião." });
+  // ---------- 9 · próximos passos
+  const pa = []; const v30 = R.bk.filter((x) => x.d >= 30);
+  if (v30.length) pa.push(["Decidir o destino das OS com mais de 30 dias", `${v30.length} OS · terceirizar, replanejar ou cancelar`, "Gestor de manutenção"]);
+  if (topE) pa.push([`Reduzir o tempo de ${topE.r.toLowerCase()}`, `${Math.round((topE.v / totE) * 100)}% do tempo da OS está nessa etapa`, topE.q === "Técnico" ? "Gerência das granjas" : "Gestor de manutenção"]);
+  hot.slice(0, 2).forEach(([k, v]) => { const [g, e] = k.split("|"); pa.push([`Avaliar preventiva: ${e} em ${nomeN(+g)}`, `${v} OS em 90 dias no mesmo ponto`, "Gestor de manutenção"]); });
+  if (cur.co < cur.ab) pa.push(["Rever capacidade ou prioridades", `entraram ${cur.ab} e saíram ${cur.co} OS no período`, "Gerência"]);
+  pa.push(["Validar as metas de prazo por classificação", "hoje são sugestões; virar meta oficial", "Gerência + manutenção"]);
+  add("Próximos passos", "Pauta sugerida para a reunião", `<div class="dk-pa">${pa.map(([t, s, r], i) => `<div><span class="dk-pan">${i + 1}</span><div><b>${esc(t)}</b><small>${esc(s)}</small></div><span class="dk-own">${ic("user")}${r}</span><span class="dk-pz0">prazo: ____</span></div>`).join("")}</div>`,
+    { ler: "Itens gerados a partir dos dados. Ajuste, defina responsável e prazo durante a reunião." });
+  // ---------- anexos (tabelas)
+  const tb = (cols, linhas) => `<table class="dk-tb"><thead><tr>${cols.map((c) => `<th class="${c[1] || ""}">${c[0]}</th>`).join("")}</tr></thead><tbody>${linhas.map((l) => `<tr>${l.map((v, i) => `<td class="${cols[i][1] || ""}">${v ?? "—"}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  const gT = R.gOrd.map((g) => { const ab = R.a90.filter((o) => o.nucleo_id === g), res = ab.filter((o) => o.status === "CONCLUÍDA"), agora = R.bk.filter((x) => x.o.nucleo_id === g), eqm = {}; ab.forEach((o) => { const k = o.equipamento || "Outros"; eqm[k] = (eqm[k] || 0) + 1; }); const te = Object.entries(eqm).sort((a, b) => b[1] - a[1])[0];
+    return [`<b>${esc(nomeN(g))}</b>`, ab.length, res.length, `${ab.length ? Math.round((res.length / ab.length) * 100) : 0}%`, agora.length || "—", agora.filter((x) => x.d >= 7).length || "—", fmtMin(rnMed(res.map(rnLead))), te ? `${esc(te[0])} (${te[1]})` : "—"]; });
+  for (let i = 0; i < gT.length; i += 14) add(`Anexo · granjas · últimos 90 dias${gT.length > 14 ? ` (${i / 14 + 1}/${Math.ceil(gT.length / 14)})` : ""}`, "Números por granja", tb([["Granja"], ["OS abertas", "n"], ["Resolvidas", "n"], ["% resolv.", "n"], ["Em aberto agora", "n"], ["Há +7 dias", "n"], ["Tempo típico", "n"], ["Equipamento com mais OS"]], gT.slice(i, i + 14)));
+  const eqT = R.equipe.map((x) => { const fin = D0.A.filter((a) => a.manutentor_id === x.u.id && wDentro(a.finalizada_em, F.ini, R.fimP)), t = fin.map((a) => D0.tAt(a)), sm = (k) => t.reduce((q, y) => q + y[k], 0), rec = D0.A.filter((a) => a.manutentor_id === x.u.id && wDentro(a.direcionada_em, F.ini, R.fimP));
+    const av2 = avP.filter((a) => a.manutentor_id === x.u.id);
+    return [`<b>${esc(x.u.nome)}</b>`, rec.length, fin.length, `<b>${fmtHoras(sm("serv") + sm("des") + sm("mat"))}</b>`, fmtHoras(sm("serv")), fmtHoras(sm("des")), fmtHoras(sm("mat")), fmtMin(fin.length ? sm("serv") / fin.length : null), av2.filter((a) => a.resultado === "NAO_RESOLVIDO").length || "—", av2.filter((a) => a.resultado === "RECUSADO").length || "—", x.fila || "—"]; });
+  add(`Anexo · equipe · ${per}`, "Horas trabalhadas e OS feitas por manutentor", `<p class="dk-bkn">Horas trabalhadas = serviço de fato + deslocamento + busca de material, dos atendimentos finalizados no período (pausas não contam).</p>` + tb([["Manutentor"], ["Recebidas", "n"], ["Finalizadas", "n"], ["Horas trab.", "n"], ["Serviço", "n"], ["Desloc.", "n"], ["Material", "n"], ["Execução média", "n"], ["Não resolv.", "n"], ["Recusas", "n"], ["Na fila", "n"]], eqT));
+  const abT = R.bk.map((x) => { const [sr, sc] = sitW(x.o); return [`<b class="mono">${osId(x.o.id)}</b>`, `<b class="${x.d >= 30 ? "neg" : x.d >= 7 ? "at" : ""}">${x.d >= 1 ? Math.floor(x.d) + " dias" : fmtMin(x.d * 1440)}</b>`, `${esc(nomeN(x.o.nucleo_id))} · ${localCurto(x.o.galpoes)}`, esc(x.o.descricao || x.o.equipamento || ""), x.o.prioridade ? PRIO[x.o.prioridade].rot : "A classificar", `<span class="dk-st" style="--c:${sc}">${sr}</span>`, x.q[0] === "gestor" ? "Gestor" : x.q[1] === "PREDIAL" ? "Predial" : esc(nomeU(x.q[1]))]; });
+  for (let i = 0; i < abT.length; i += 11) add(`Anexo · OS em aberto${abT.length > 11 ? ` (${i / 11 + 1}/${Math.ceil(abT.length / 11)})` : ""}`, `Todas as OS em aberto hoje, da mais antiga para a mais nova`, tb([["OS"], ["Aberta há"], ["Granja · local"], ["Serviço"], ["Classificação"], ["Situação"], ["Com quem"]], abT.slice(i, i + 11)));
+  const tot = L.length;
+  const sum = []; L.slice(1).forEach((x, i) => { const t = x[0].split(" · ")[0]; if (!sum.some((y) => y[0] === t)) sum.push([t, i + 2]); });
+  L[0][1] = L[0][1].replace('<div class="dk-capa-k">', `<div class="dk-ag"><small>Sumário</small><ol>${sum.map(([t, pg]) => `<li><span>${t}</span><i></i><b>${pg}</b></li>`).join("")}</ol></div><div class="dk-capa-k">`);
+  return L.map((x, i) => (x[0] === "capa" ? `<section class="dk-s dk-s-capa" data-i="1"><div class="dk-in">${dkTopo(rod, 1, tot)}${x[1]}${dkRod()}</div></section>` : dkSlide(i + 1, tot, x[0], x[1], x[2], { ...x[3], rod }))).join("");
+}
+function dkAjustar() {
+  const apr = document.body.classList.contains("dk-apr");
+  $$(".dk-fit").forEach((f) => { const s = f.firstElementChild; if (!s) return;
+    const k = apr ? Math.min(window.innerWidth / 1280, window.innerHeight / 720) : f.clientWidth / 1280; s.style.transform = `scale(${k})`; f.style.height = apr ? "100vh" : 720 * k + "px"; });
+}
+function dkApresentar(on) {
+  document.body.classList.toggle("dk-apr", on);
+  const fits = $$(".dk-fit"); let i = 0;
+  const mostra = (k) => { i = Math.max(0, Math.min(fits.length - 1, k)); fits.forEach((f, j) => f.classList.toggle("on", j === i)); };
+  if (on) { document.documentElement.requestFullscreen?.().catch(() => {}); mostra(0); dkAjustar();
+    S.dkKey = (e) => { if (e.key === "Escape") return dkApresentar(false); if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); mostra(i + 1); } if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); mostra(i - 1); } };
+    S.dkClk = (e) => { if (!document.body.classList.contains("dk-apr")) return; mostra(e.clientX > window.innerWidth / 3 ? i + 1 : i - 1); };
+    document.addEventListener("keydown", S.dkKey); $("#dk").addEventListener("click", S.dkClk); toast("Apresentação · ← → ou clique para passar · Esc para sair"); }
+  else { if (document.fullscreenElement) document.exitFullscreen?.(); document.removeEventListener("keydown", S.dkKey); $("#dk")?.removeEventListener("click", S.dkClk); fits.forEach((f) => f.classList.remove("on")); setTimeout(dkAjustar, 60); }
+}
+
+/* ---------- relatório consolidado (computador): páginas 16:9 didáticas, imprime 1 por página */
+async function viewConsWeb(chave) {
+  const tok = S.tok;
+  $("#view").innerHTML = `<div class="wpage wrel wcons">
+    <div class="whead"><div><small>Relatórios</small><h2>Relatório consolidado</h2><p id="wPer"></p></div>${wBarraFiltros()}</div>
+    <div class="wmodo-bar">${chave}<div class="grow"></div><button class="btn" id="bXls">${ic("sheet")}Excel</button><button class="btn" id="bPdf">${ic("download")}Imprimir / PDF</button><button class="btn btn-primary" id="rpApr">${ic("chart")}Apresentar</button></div>
+    <div class="dk" id="dk"><div class="skel" style="height:520px;border-radius:16px"></div></div></div>`;
+  $("#wModo").onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) { S.wRelModo = b.dataset.m; viewRelWeb(); } };
+  wLigarFiltros(viewRelWeb);
+  $("#bPdf").onclick = () => window.print();
+  $("#rpApr").onclick = () => dkApresentar(true);
+  let D; try { D = await wCarregar(); } catch (e) { if (tok === S.tok) $("#dk").innerHTML = `<p class="err">${esc(errMsg(e))}</p>`; return; }
+  if (tok !== S.tok) return;
+  $("#wPer").textContent = `${D.F.rot} · ${D.f.nuc ? nomeN(+D.f.nuc) : "todas as granjas"} · ${D.f.tipo ? (D.f.tipo === "CORRETIVA" ? "só corretivas" : "só preventivas") : "corretivas e preventivas"}`;
+  const R = rnDados(D); R.D = D; R.f = D.f;
+  $("#dk").innerHTML = dkSlides(R).replace(/<section class="dk-s/g, '<div class="dk-fit"><section class="dk-s').replace(/<\/section>/g, "</section></div>");
+  $("#dk").onclick = (e) => { const r = e.target.closest("[data-os]"); if (r && !document.body.classList.contains("dk-apr")) abrirOS(+r.dataset.os); };
+  $("#bXls").onclick = (e) => busy(e.currentTarget, () => rsExcelCons(R, D));
+  dkAjustar(); if (!S.dkRes) { S.dkRes = true; window.addEventListener("resize", () => $(".dk-fit") && dkAjustar()); }
+}
+/* ===================== Excel padronizado (logo, tabelas, formatos, explicação por guia) =====================
+   Usa ExcelJS (exceljs.min.js na pasta do app). Cada guia: cabeçalho com logo e filtros, tabela com
+   cabeçalho grafite, linhas zebradas, números formatados, % com barras, total e um quadro "Sobre esta guia". */
+const XL = { ink: "FF111827", graf: "FF334155", cinza: "FF64748B", claro: "FFF1F5F9", zebra: "FFF8FAFC", borda: "FFCBD5E1", borda2: "FFE2E8F0", marca: "FFC8102E", verde: "FF10B981", ambar: "FFF59E0B", verm: "FFEF4444" };
+const XL_FMT = { int: "#,##0", dec: "#,##0.0", h: '#,##0.0" h"', dur: "[h]:mm", pct: "0%", var: '"▲ "0%;"▼ "0%;"="', dias: '0.0" dias"', sal: '[Color10]+0;[Red]-0;0', txt: "@" };
+async function xlNovo(titulo) {
+  await carregarScript("exceljs.min.js", () => window.ExcelJS);
+  const wb = new window.ExcelJS.Workbook(); wb.creator = "OS Granjas · " + C.NOME_EMPRESA; wb.created = new Date(); wb.title = titulo;
+  let logo = null;
+  try { const b = await (await fetch(C.LOGO)).blob(); const b64 = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.readAsDataURL(b); });
+    const dim = await new Promise((ok) => { const i = new Image(); i.onload = () => ok([i.naturalWidth, i.naturalHeight]); i.onerror = () => ok([200, 80]); i.src = C.LOGO; });
+    logo = { id: wb.addImage({ base64: b64, extension: "png" }), w: 80, h: Math.round((80 * dim[1]) / dim[0]) }; } catch (e) { logo = null; }
+  const X = { wb, logo, titulo, abas: [] }; X.leia = wb.addWorksheet("Leia-me", { views: [{ showGridLines: false }], properties: { tabColor: { argb: XL.marca } }, pageSetup: { orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+  return X;
+}
+const xlLetra = (n) => { let s = ""; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+const xlBorda = (c = XL.borda2) => ({ top: { style: "thin", color: { argb: c } }, left: { style: "thin", color: { argb: c } }, bottom: { style: "thin", color: { argb: c } }, right: { style: "thin", color: { argb: c } } });
+// cabeçalho comum (linhas 1–4): logo, título, filtros, filete vermelho, nome da guia
+function xlCabecalho(X, ws, nCols, guia, resumo) {
+  const fim = xlLetra(Math.max(nCols, 4));
+  ws.getRow(1).height = 26; ws.getRow(2).height = 18; ws.getRow(3).height = 6; ws.getRow(4).height = 24; ws.getRow(5).height = 30;
+  ws.mergeCells(`A1:${fim}1`); ws.mergeCells(`A2:${fim}2`); ws.mergeCells(`A4:${fim}4`); ws.mergeCells(`A5:${fim}5`);
+  const t = ws.getCell("A1"); t.value = X.titulo; t.font = { name: "Calibri", size: 15, bold: true, color: { argb: XL.ink } }; t.alignment = { horizontal: "right", vertical: "middle" };
+  const s = ws.getCell("A2"); s.value = X.sub; s.font = { name: "Calibri", size: 9.5, color: { argb: XL.cinza } }; s.alignment = { horizontal: "right", vertical: "middle" };
+  for (let c = 1; c <= Math.max(nCols, 4); c++) ws.getCell(3, c).border = { bottom: { style: "medium", color: { argb: c <= 2 ? XL.marca : XL.ink } } };
+  const g = ws.getCell("A4"); g.value = guia.toUpperCase(); g.font = { name: "Calibri", size: 12, bold: true, color: { argb: XL.graf } }; g.alignment = { vertical: "bottom" };
+  const r = ws.getCell("A5"); r.value = resumo; r.font = { name: "Calibri", size: 10, italic: true, color: { argb: XL.cinza } }; r.alignment = { vertical: "top", wrapText: true };
+  if (X.logo) ws.addImage(X.logo.id, { tl: { col: 0.08, row: 0.15 }, ext: { width: X.logo.w, height: X.logo.h }, editAs: "absolute" });
+}
+// quadro de explicação abaixo da tabela
+function xlSobre(ws, linha, nCols, itens) {
+  const fim = xlLetra(Math.max(nCols, 4)); let r = linha + 1;
+  ws.mergeCells(`A${r}:${fim}${r}`); const h = ws.getCell(`A${r}`); h.value = "SOBRE ESTA GUIA"; h.font = { size: 9.5, bold: true, color: { argb: XL.graf } };
+  h.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.claro } }; h.border = { top: { style: "thin", color: { argb: XL.borda } }, left: { style: "thick", color: { argb: XL.marca } }, right: { style: "thin", color: { argb: XL.borda } } };
+  const larg = ws.columns.slice(0, Math.max(nCols, 4)).reduce((q, c) => q + (c.width || 10), 0);
+  itens.forEach((tx, i) => { r++; ws.mergeCells(`A${r}:${fim}${r}`); const c = ws.getCell(`A${r}`); c.value = tx; c.font = { size: 9.5, color: { argb: XL.ink } }; c.alignment = { wrapText: true, vertical: "top", indent: 1 };
+    c.border = { left: { style: "thick", color: { argb: XL.marca } }, right: { style: "thin", color: { argb: XL.borda } }, bottom: i === itens.length - 1 ? { style: "thin", color: { argb: XL.borda } } : undefined };
+    ws.getRow(r).height = Math.max(15, Math.ceil(tx.length / (larg * 1.05)) * 13.5); });
+  return r;
+}
+/* tabela: cols = [{ h: "Título", w: 12, t: "txt|int|dec|h|dur|pct", tot: "sum|avg|<texto>", ruim: true (pct: quanto maior, pior) }]
+   linhas = arrays de valores (dur em minutos, pct de 0 a 100, h em horas) */
+function xlAba(X, nome, guia, resumo, cols, linhas, sobre = [], { total = false, chaveValor = false } = {}) {
+  const ws = X.wb.addWorksheet(nome.slice(0, 31), { views: [{ state: "frozen", ySplit: 6, showGridLines: false }], properties: { tabColor: { argb: XL.graf } },
+    pageSetup: { orientation: cols.length > 6 ? "landscape" : "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.6, header: 0.25, footer: 0.3 }, printTitlesRow: "6:6" },
+    headerFooter: { oddFooter: `&L&8${C.NOME_EMPRESA} · Sistema OS Granjas · ${X.titulo}&R&8Página &P de &N` } });
+  X.abas.push([nome, guia, resumo]);
+  ws.columns = cols.map((c) => ({ width: c.w || 12 }));
+  xlCabecalho(X, ws, cols.length, guia, resumo);
+  const hr = ws.getRow(6); hr.height = 30;
+  cols.forEach((c, i) => { const cell = hr.getCell(i + 1); cell.value = c.h; cell.font = { bold: true, size: 10, color: { argb: "FFFFFFFF" } }; cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.graf } };
+    cell.alignment = { horizontal: c.t && c.t !== "txt" ? "center" : "left", vertical: "middle", wrapText: true, indent: c.t && c.t !== "txt" ? 0 : 1 }; cell.border = xlBorda(XL.graf); });
+  const ini = 7, barras = [];
+  linhas.forEach((l, k) => { const row = ws.getRow(ini + k);
+    row.height = Math.max(18, ...l.map((v0, i) => { const v = v0 && typeof v0 === "object" ? v0.v : v0, w = cols[i].w || 12; return typeof v === "string" && w >= 24 ? Math.ceil(v.length / (w * 1.05)) * 14 + 4 : 18; }));
+    l.forEach((v0, i) => { const c = cols[i], cell = row.getCell(i + 1), grupo = v0 && typeof v0 === "object" && v0.grupo;
+      let v = v0 && typeof v0 === "object" && !(v0 instanceof Date) ? v0.v : v0, t = (v0 && typeof v0 === "object" && v0.t) || c.t || "txt";
+      if (v === "" || v === undefined) v = null;
+      if (v != null && (t === "dur" || t === "dias")) v = v / 1440; if (v != null && (t === "pct" || t === "var")) v = v / 100;
+      cell.value = v; if (XL_FMT[t] && t !== "txt") cell.numFmt = XL_FMT[t];
+      cell.font = { size: 10, color: { argb: XL.ink }, bold: !!(v0 && typeof v0 === "object" && v0.b) || grupo };
+      cell.alignment = { vertical: "middle", horizontal: t === "txt" ? "left" : "right", wrapText: t === "txt" && (c.w || 12) >= 24, indent: t === "txt" ? 1 : 0 };
+      cell.border = xlBorda(); if (k % 2) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.zebra } };
+      if (t === "pct" && c.t !== "pct" && v != null) barras.push([`${xlLetra(i + 1)}${ini + k}`, v0.ruim]);
+      if (grupo) { cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.claro } }; cell.font = { size: 9.5, bold: true, color: { argb: XL.marca } }; } }); });
+  let fimL = ini + linhas.length - 1;
+  if (!linhas.length) { ws.mergeCells(`A${ini}:${xlLetra(cols.length)}${ini}`); const c = ws.getCell(`A${ini}`); c.value = "Sem dados no período."; c.font = { italic: true, color: { argb: XL.cinza } }; fimL = ini; }
+  // barras nos percentuais
+  cols.forEach((c, i) => { if (c.t !== "pct" || !linhas.length) return; const ref = `${xlLetra(i + 1)}${ini}:${xlLetra(i + 1)}${ini + linhas.length - 1}`;
+    ws.addConditionalFormatting({ ref, rules: [{ type: "dataBar", priority: 1, gradient: false, minLength: 0, maxLength: 100, showValue: true, cfvo: [{ type: "num", value: 0 }, { type: "num", value: 1 }], color: { argb: c.ruim ? "FFF87171" : "FF34D399" } }] }); });
+  barras.forEach(([ref, ruim]) => ws.addConditionalFormatting({ ref, rules: [{ type: "dataBar", priority: 1, gradient: false, minLength: 0, maxLength: 100, showValue: true, cfvo: [{ type: "num", value: 0 }, { type: "num", value: 1 }], color: { argb: ruim ? "FFF87171" : "FF34D399" } }] }));
+  // total
+  if (total && linhas.length) { fimL++; const row = ws.getRow(fimL); row.height = 20;
+    cols.forEach((c, i) => { const cell = row.getCell(i + 1), L = xlLetra(i + 1), rg = `${L}${ini}:${L}${ini + linhas.length - 1}`;
+      cell.value = i === 0 ? "Total" : c.tot === "sum" ? { formula: `SUBTOTAL(109,${rg})` } : c.tot === "avg" ? { formula: `IFERROR(SUBTOTAL(101,${rg}),"")` } : typeof c.tot === "string" ? c.tot : null;
+      if (c.t && XL_FMT[c.t] && c.t !== "txt") cell.numFmt = XL_FMT[c.t];
+      cell.font = { bold: true, size: 10, color: { argb: XL.ink } }; cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.claro } };
+      cell.border = { ...xlBorda(XL.borda), top: { style: "medium", color: { argb: XL.graf } } }; cell.alignment = { horizontal: i === 0 || !c.t || c.t === "txt" ? "left" : "right", indent: i === 0 ? 1 : 0 }; }); }
+  if (linhas.length && !chaveValor) ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6, column: cols.length } };
+  if (sobre.length) xlSobre(ws, fimL + 1, cols.length, sobre);
+  return ws;
+}
+// guia inicial "Leia-me": índice clicável com o que cada guia mostra
+function xlIndice(X, extra = []) {
+  const ws = X.leia;
+  ws.columns = [{ width: 6 }, { width: 28 }, { width: 80 }];
+  xlCabecalho(X, ws, 3, "Leia-me · como usar esta planilha", "Cada guia traz uma visão do relatório. Clique no nome para abrir; no fim de cada guia há o quadro “Sobre esta guia” explicando os números.");
+  const hr = ws.getRow(6); hr.height = 24; ["#", "Guia", "O que mostra"].forEach((h, i) => { const c = hr.getCell(i + 1); c.value = h; c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.graf } }; c.border = xlBorda(XL.graf); c.alignment = { vertical: "middle", indent: i ? 1 : 0, horizontal: i ? "left" : "center" }; });
+  X.abas.forEach(([n, g, r], k) => { const row = ws.getRow(7 + k); row.height = Math.max(20, Math.ceil(r.length / 82) * 14);
+    row.getCell(1).value = k + 1; row.getCell(1).alignment = { horizontal: "center", vertical: "middle" }; row.getCell(1).font = { bold: true, color: { argb: XL.marca } };
+    row.getCell(2).value = { text: n, hyperlink: `#'${n.slice(0, 31)}'!A1` }; row.getCell(2).font = { color: { argb: "FF1D4ED8" }, underline: true, bold: true }; row.getCell(2).alignment = { vertical: "middle", indent: 1 };
+    row.getCell(3).value = r; row.getCell(3).alignment = { wrapText: true, vertical: "middle", indent: 1 }; row.getCell(3).font = { color: { argb: XL.ink } };
+    [1, 2, 3].forEach((i) => { row.getCell(i).border = xlBorda(); if (k % 2) row.getCell(i).fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.zebra } }; }); });
+  xlSobre(ws, 7 + X.abas.length, 3, ["Formatos: horas em “h” (ex.: 6,8 h = 6 horas e 48 min); tempos curtos em h:mm (ex.: 1:05 = 1 hora e 5 minutos); tempos longos em dias (ex.: 1,5 dias = 1 dia e 12 horas); percentuais com barra — verde quando mais é melhor, vermelha quando mais é pior.",
+    "Cada tabela tem filtro no cabeçalho e o total recalcula sozinho quando você filtra. Para imprimir, cada guia já está ajustada para caber na largura da folha.", ...extra]);
+  return ws;
+}
+async function xlSalvar(X, nome) {
+  const buf = await X.wb.xlsx.writeBuffer();
+  await salvarArquivo(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), nome);
+}
+
+const xlSub = (D, extra = "") => `${extra}Período: ${D.F.rot} · Granja: ${D.f.nuc ? nomeN(+D.f.nuc) : "todas"} · Tipo: ${D.f.tipo ? (D.f.tipo === "CORRETIVA" ? "só corretivas" : "só preventivas") : "corretivas e preventivas"} · Emitido em ${new Date().toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })} por ${S.eu.nome}`;
+const xlG = (t) => ({ v: t, grupo: true });
+
+/* ---------- Excel do relatório individual ---------- */
 async function wExcelIndividual() {
   const D = S.wDados, u = S.usuarios[S.wInd]; if (!D || !u) return;
-  await carregarScript("xlsx.mini.min.js", () => window.XLSX);
-  const X = window.XLSX, wb = X.utils.book_new(), R = wDadosInd(), h = (m) => Math.round((m / 60) * 100) / 100;
-  const aba = (n, l, w) => { const ws = X.utils.aoa_to_sheet(l); ws["!cols"] = w.map((c) => ({ wch: c })); X.utils.book_append_sheet(wb, ws, n); };
-  aba("Resumo", [["Relatório individual de atendimentos"], ["Manutentor", u.nome], ["Período", D.F.rot], ["Granja", D.f.nuc ? nomeN(+D.f.nuc) : "Todas"], [],
-    ["OS recebidas", R.n], ["Finalizadas", R.nFin], ["Confirmadas", R.conf], ["Recusadas", R.recus], ["Não resolvidas", R.nao], ["Em aberto", R.aberto], ["Resolvido na 1ª (%)", R.taxa == null ? "" : Math.round(R.taxa)],
-    ["Horas trabalhadas", h(R.trab)], ["Horas de serviço", h(R.serv)], ["Deslocamento (h)", h(R.des)], ["Material (h)", h(R.mat)], ["Pausas (h)", h(R.par)], ["Em apoio (h)", h(R.apMin)],
-    ["Tempo de resposta - mediana (min)", R.respMed == null ? "" : Math.round(R.respMed)], ["Execução média (min)", R.execMed == null ? "" : Math.round(R.execMed)]], [34, 22]);
-  aba("Atendimentos", [["OS", "Granja", "Local", "Serviço", "Classificação", "Direcionada", "Início", "Término", "Resposta (min)", "Serviço (min)", "Deslocamento (min)", "Material (min)", "Pausas (min)", "Situação", "Serviço realizado", "Motivo"],
-    ...R.ats.map((x) => [osId(x.a.os_id), nomeN(x.o?.nucleo_id), localCurto(x.o?.galpoes), x.o?.descricao || "", PRIO[x.o?.prioridade]?.rot || "", fmtDH(x.a.direcionada_em), fmtDH(x.a.iniciada_em), fmtDH(x.a.finalizada_em),
-      x.resp == null ? "" : Math.round(x.resp), Math.round(x.t.serv), Math.round(x.t.des), Math.round(x.t.mat), Math.round(x.t.par), wSit(x.a)[0], x.a.servico_realizado || "", x.a.motivo_recusa || (x.a.resultado === "NAO_RESOLVIDO" ? D.obsNao(x.a) || "" : "")])], [10, 14, 14, 36, 12, 14, 14, 14, 12, 12, 14, 12, 12, 20, 40, 30]);
+  const X = await xlNovo(`Relatório individual de atendimentos — ${u.nome}`); X.sub = xlSub(D);
+  const R = wDadosInd(), pn = u.nome.split(" ")[0];
+  const eqp = Object.values(S.usuarios).filter((x) => x.perfis.includes("manutentor") && !x.excluido_em).map((x) => wDadosInd(x.id)).filter((x) => x.n);
+  const mE = (k) => { const v = eqp.map((x) => x[k]).filter((v) => v != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const hh = (m) => (m == null ? null : m / 60);
+  xlAba(X, "Resumo", `Resumo de ${u.nome}`, `${pn} recebeu ${R.n} OS e finalizou ${R.nFin}, com ${fmtHoras(R.trab)} trabalhadas${R.taxa != null ? ` e ${Math.round(R.taxa)}% resolvido na 1ª vez` : ""}.`,
+    [{ h: "Indicador", w: 36 }, { h: pn, w: 14, t: "int" }, { h: "Média da equipe", w: 16, t: "int" }, { h: "Como é calculado", w: 58 }],
+    [[xlG("PRODUÇÃO"), "", "", ""],
+     ["OS recebidas", R.n, { v: mE("n"), t: "dec" }, "atendimentos direcionados a ele no período"], ["Finalizadas", R.nFin, { v: mE("nFin"), t: "dec" }, "atendimentos que ele terminou no período"],
+     ["Em aberto", R.aberto, null, "na fila, em andamento ou aguardando confirmação do técnico"], ["Em apoio a outro líder", { v: hh(R.apMin), t: "h" }, null, "horas ajudando em OS de outro manutentor"],
+     [xlG("QUALIDADE"), "", "", ""],
+     ["Resolvido na 1ª vez", { v: R.taxa, t: "pct" }, { v: mE("taxa"), t: "pct" }, "confirmados ÷ (confirmados + não resolvidos)"], ["Confirmadas pelo técnico", R.conf, null, "o técnico conferiu e confirmou o serviço"],
+     ["Não resolvidas", R.nao, { v: mE("nao"), t: "dec" }, "o técnico disse que o problema continuou (retrabalho)"], ["Recusadas", R.recus, { v: mE("recus"), t: "dec" }, "ele devolveu a OS antes de fazer"],
+     [xlG("TEMPO"), "", "", ""],
+     ["Horas trabalhadas", { v: hh(R.trab), t: "h" }, { v: hh(mE("trab")), t: "h" }, "serviço + deslocamento + busca de material (sem pausas)"], ["Horas de serviço", { v: hh(R.serv), t: "h" }, { v: hh(mE("serv")), t: "h" }, "execução de fato, de Iniciar a Finalizar"],
+     ["Deslocamento", { v: hh(R.des), t: "h" }, null, "tempo marcado como deslocamento"], ["Busca de material", { v: hh(R.mat), t: "h" }, null, "tempo marcado como busca de material"], ["Pausas", { v: hh(R.par), t: "h" }, null, "almoço, aguardando peça, fim de expediente…"],
+     ["% do tempo em serviço", { v: R.trab ? (R.serv / R.trab) * 100 : null, t: "pct" }, null, "horas de serviço ÷ horas trabalhadas"],
+     ["Tempo de resposta (mediana)", { v: R.respMed, t: "dur" }, { v: mE("respMed"), t: "dur" }, "da OS direcionada até ele iniciar · h:mm"], ["Execução média por OS", { v: R.execMed, t: "dur" }, { v: mE("execMed"), t: "dur" }, "horas de serviço ÷ finalizadas · h:mm"]],
+    ["Coluna “Média da equipe”: média entre os manutentores que tiveram atendimento no período, para comparar.", "Percentuais com barra verde: quanto maior, melhor.", "Os números seguem os filtros escolhidos no sistema (ano, mês, granja e tipo)."], { chaveValor: true });
+  xlAba(X, "Atendimentos", "Atendimentos do período", `${R.n} atendimento(s) direcionados a ${pn}, na ordem em que chegaram.`,
+    [{ h: "OS", w: 10 }, { h: "Granja", w: 14 }, { h: "Local", w: 13 }, { h: "Serviço", w: 38 }, { h: "Classificação", w: 13 }, { h: "Direcionada", w: 15 }, { h: "Início", w: 15 }, { h: "Término", w: 15 },
+     { h: "Resposta (h:mm)", w: 11, t: "dur", tot: "avg" }, { h: "Serviço (h:mm)", w: 11, t: "dur", tot: "sum" }, { h: "Desloc. (h:mm)", w: 11, t: "dur", tot: "sum" }, { h: "Material (h:mm)", w: 11, t: "dur", tot: "sum" }, { h: "Pausas (h:mm)", w: 11, t: "dur", tot: "sum" },
+     { h: "Situação", w: 20 }, { h: "Serviço realizado", w: 34 }, { h: "Motivo / observação", w: 34 }],
+    R.ats.map((x) => [osId(x.a.os_id), nomeN(x.o?.nucleo_id), localCurto(x.o?.galpoes), x.o?.descricao || "", PRIO[x.o?.prioridade]?.rot || "A classificar", fmtDH(x.a.direcionada_em), fmtDH(x.a.iniciada_em), fmtDH(x.a.finalizada_em),
+      x.resp, x.a.finalizada_em ? x.t.serv : null, x.t.des || null, x.t.mat || null, x.t.par || null, wSit(x.a)[0], x.a.servico_realizado || "", x.a.motivo_recusa || (x.a.resultado === "NAO_RESOLVIDO" ? D.obsNao(x.a) || "" : "")]),
+    ["Resposta = da OS direcionada até ele iniciar. Serviço = execução de fato, sem pausas, deslocamento e busca de material (só aparece depois que o atendimento é finalizado).", "Tempos em h:mm (ex.: 1:05 = 1 hora e 5 minutos). A linha Total soma os tempos (Resposta mostra a média) e acompanha o filtro.", "Situação “Não resolvido” = o técnico informou que o problema continuou; “Recusado” = ele devolveu a OS."], { total: true });
   const comEle = D.abertos.filter((o) => { const q = comQuem(o, D.A); return q[0] === "manut" && q[1] === S.wInd; }).sort((a, b) => new Date(a.aberta_em) - new Date(b.aberta_em));
-  aba("Em aberto com ele", [["OS", "Aberta em", "Dias em aberto", "Faixa", "Granja", "Local", "Serviço", "Classificação", "Situação", "Iniciada?"],
-    ...comEle.map((o) => { const a = D.A.filter((x) => x.os_id === o.id && x.manutentor_id === S.wInd && !x.resultado).sort((p, q) => q.ciclo - p.ciclo)[0];
-      return [osId(o.id), fmtDH(o.aberta_em), Math.floor(wDias(o)), wFaixasIdade([o]).find((x) => x.n)?.r || "", nomeN(o.nucleo_id), localCurto(o.galpoes), o.descricao || "", PRIO[o.prioridade]?.rot || "", STATUS[o.status]?.rot || o.status, a?.iniciada_em ? "Sim" : "Não (não atendida)"]; })], [10, 16, 14, 16, 16, 14, 40, 14, 22, 20]);
+  xlAba(X, "Em aberto com ele", `OS com ${pn} agora`, `${comEle.length} OS com ele hoje, da mais antiga para a mais nova.`,
+    [{ h: "OS", w: 10 }, { h: "Aberta em", w: 15 }, { h: "Dias em aberto", w: 10, t: "int" }, { h: "Faixa de idade", w: 15 }, { h: "Granja", w: 14 }, { h: "Local", w: 13 }, { h: "Serviço", w: 38 }, { h: "Classificação", w: 13 }, { h: "Situação", w: 22 }, { h: "Já iniciou?", w: 16 }],
+    comEle.map((o) => { const a = D.A.filter((x) => x.os_id === o.id && x.manutentor_id === S.wInd && !x.resultado).sort((p, q) => q.ciclo - p.ciclo)[0];
+      return [osId(o.id), fmtDH(o.aberta_em), Math.floor(wDias(o)), wFaixasIdade([o]).find((x) => x.n)?.r || "", nomeN(o.nucleo_id), localCurto(o.galpoes), o.descricao || "", PRIO[o.prioridade]?.rot || "A classificar", STATUS[o.status]?.rot || o.status, a?.iniciada_em ? "Sim" : "Não (não atendida)"]; }),
+    ["Situação de hoje, não depende do período escolhido.", "“Não (não atendida)” = a OS foi direcionada para ele e o serviço ainda não começou.", "Use o filtro de “Dias em aberto” para ver só as com mais de 7, 14 ou 30 dias."]);
   const m6 = []; for (let i = 5; i >= 0; i--) { const a0 = new Date(D.F.fim.getFullYear(), D.F.fim.getMonth() - 1 - i, 1), a1 = new Date(a0.getFullYear(), a0.getMonth() + 1, 1), xs = D.A.filter((a) => a.manutentor_id === S.wInd), fin = xs.filter((a) => wDentro(a.finalizada_em, a0, a1));
-    m6.push([`${MESES[a0.getMonth()]}/${a0.getFullYear()}`, xs.filter((a) => wDentro(a.direcionada_em, a0, a1)).length, fin.length, xs.filter((a) => a.resultado === "RECUSADO" && wDentro(a.avaliado_em || a.direcionada_em, a0, a1)).length,
-      xs.filter((a) => a.resultado === "NAO_RESOLVIDO" && wDentro(a.avaliado_em, a0, a1)).length, h(fin.reduce((q, a) => { const t = D.tAt(a); return q + t.serv + t.des + t.mat; }, 0))]); }
-  aba("Últimos 6 meses", [["Mês", "Recebidas", "Feitas", "Rejeitadas", "Não resolvidas", "Horas trabalhadas"], ...m6], [16, 12, 10, 12, 15, 18]);
-  aba("Materiais", [["OS", "Código", "Produto", "Controle", "Quantidade", "Unidade"], ...R.ats.flatMap((x) => (x.a.materiais_carro || []).map((m) => [osId(x.a.os_id), m.codigo, m.material, m.controle || "", Number(m.quantidade), m.unidade]))], [10, 12, 34, 12, 12, 9]);
+    const cf = xs.filter((a) => a.resultado === "CONFIRMADO" && wDentro(a.avaliado_em, a0, a1)).length, nr = xs.filter((a) => a.resultado === "NAO_RESOLVIDO" && wDentro(a.avaliado_em, a0, a1)).length;
+    m6.push([`${MESES[a0.getMonth()]}/${a0.getFullYear()}`, xs.filter((a) => wDentro(a.direcionada_em, a0, a1)).length, fin.length, xs.filter((a) => a.resultado === "RECUSADO" && wDentro(a.avaliado_em || a.direcionada_em, a0, a1)).length, nr,
+      cf + nr ? (cf / (cf + nr)) * 100 : null, fin.reduce((q, a) => { const t = D.tAt(a); return q + t.serv + t.des + t.mat; }, 0) / 60]); }
+  xlAba(X, "Últimos 6 meses", "Evolução nos últimos 6 meses", `Em 6 meses: ${m6.reduce((q, m) => q + m[1], 0)} recebidas, ${m6.reduce((q, m) => q + m[2], 0)} feitas, ${m6.reduce((q, m) => q + m[3], 0)} recusadas e ${m6.reduce((q, m) => q + m[4], 0)} não resolvidas.`,
+    [{ h: "Mês", w: 18 }, { h: "Recebidas", w: 12, t: "int", tot: "sum" }, { h: "Feitas (finalizadas)", w: 13, t: "int", tot: "sum" }, { h: "Rejeitadas (recusou)", w: 13, t: "int", tot: "sum" }, { h: "Não resolvidas", w: 13, t: "int", tot: "sum" }, { h: "Resolvido na 1ª vez", w: 16, t: "pct" }, { h: "Horas trabalhadas", w: 14, t: "h", tot: "sum" }],
+    m6, ["Cada linha é um mês, até o mês do filtro.", "Resolvido na 1ª vez = confirmados ÷ (confirmados + não resolvidos) avaliados no mês; barra verde, quanto maior melhor.", "Horas trabalhadas = serviço + deslocamento + busca de material dos atendimentos finalizados no mês."], { total: true });
+  const gm = {}; R.ats.forEach((x) => { const g = nomeN(x.o?.nucleo_id); (gm[g] ||= { n: 0, h: 0 }); gm[g].n++; if (x.a.finalizada_em) gm[g].h += (x.t.serv + x.t.des + x.t.mat) / 60; });
+  const tg = Object.values(gm).reduce((q, x) => q + x.h, 0) || 1;
+  xlAba(X, "Por granja", "Atendimentos por granja", `Onde ${pn} mais atendeu no período.`, [{ h: "Granja", w: 20 }, { h: "Atendimentos", w: 13, t: "int", tot: "sum" }, { h: "Horas trabalhadas", w: 15, t: "h", tot: "sum" }, { h: "% das horas", w: 14, t: "pct" }],
+    Object.entries(gm).sort((a, b) => b[1].n - a[1].n).map(([g, x]) => [g, x.n, x.h, (x.h / tg) * 100]), ["Horas só dos atendimentos já finalizados (os em andamento entram quando forem finalizados).", "% das horas = parte das horas trabalhadas dele que foi naquela granja."], { total: true });
+  xlAba(X, "Materiais", "Material do carro utilizado", "Itens do carro de manutenção usados nos atendimentos do período.", [{ h: "OS", w: 10 }, { h: "Código", w: 12 }, { h: "Produto", w: 36 }, { h: "Controle", w: 14 }, { h: "Quantidade", w: 12, t: "dec" }, { h: "Unidade", w: 10 }],
+    R.ats.flatMap((x) => (x.a.materiais_carro || []).map((m) => [osId(x.a.os_id), m.codigo, m.material, m.controle || "", Number(m.quantidade), m.unidade])), ["Lançado pelo manutentor ao finalizar o atendimento."]);
+  xlIndice(X);
   const nm = u.nome.split(" ")[0].toLowerCase().normalize("NFD").replace(/[^a-z]/g, "");
-  await salvarArquivo(new Blob([X.write(wb, { bookType: "xlsx", type: "array" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `relatorio-individual_${nm}_${D.f.ano}${D.f.mes ? "-" + String(D.f.mes).padStart(2, "0") : ""}.xlsx`);
+  await xlSalvar(X, `relatorio-individual_${nm}_${D.f.ano}${D.f.mes ? "-" + String(D.f.mes).padStart(2, "0") : ""}.xlsx`);
+}
+
+/* ---------- Excel do relatório consolidado ---------- */
+async function rsExcelCons(R, D) {
+  const X = await xlNovo("Relatório consolidado de manutenção"); X.sub = xlSub(D);
+  const { cur, ant } = R, vr = (a, b) => (a == null || b == null || !b ? null : ((a - b) / Math.abs(b)) * 100), hh = (m) => (m == null ? null : m / 60);
+  xlAba(X, "Resumo", "Resumo do período", `Entraram ${cur.ab} OS e foram concluídas ${cur.co}. Hoje há ${R.bk.length} OS em aberto.`,
+    [{ h: "Indicador", w: 34 }, { h: "Atual", w: 13, t: "int" }, { h: "Mesmo intervalo anterior", w: 15, t: "int" }, { h: "Variação", w: 12, t: "var" }, { h: "Como é calculado", w: 52 }],
+    [[xlG("VOLUME"), "", "", "", ""], ["OS abertas", cur.ab, ant.ab, { v: vr(cur.ab, ant.ab), t: "var" }, "OS abertas no período (sem canceladas)"], ["OS concluídas", cur.co, ant.co, { v: vr(cur.co, ant.co), t: "var" }, "confirmadas pelo técnico no período"],
+     ["Em aberto no fim", cur.bl, ant.bl, { v: vr(cur.bl, ant.bl), t: "var" }, "OS não concluídas no fim do intervalo"],
+     [xlG("PRAZO"), "", "", "", ""], ["No prazo", { v: cur.prazo, t: "pct" }, { v: ant.prazo, t: "pct" }, null, "concluídas dentro da meta sugerida da classificação"],
+     ["Tempo até concluir (mediana)", { v: cur.lead, t: "dias" }, { v: ant.lead, t: "dias" }, { v: vr(cur.lead, ant.lead), t: "var" }, "da abertura à confirmação, tempo corrido, em dias"], ["Tempo até iniciar (mediana)", { v: cur.ini, t: "dur" }, { v: ant.ini, t: "dur" }, { v: vr(cur.ini, ant.ini), t: "var" }, "da abertura ao início do serviço · h:mm"],
+     [xlG("QUALIDADE E EQUIPE"), "", "", "", ""], ["Retrabalho", { v: cur.retr, t: "pct", ruim: true }, { v: ant.retr, t: "pct", ruim: true }, null, "não resolvidos ÷ (confirmados + não resolvidos)"], ["Horas de serviço", { v: hh(cur.serv), t: "h" }, { v: hh(ant.serv), t: "h" }, { v: vr(cur.serv, ant.serv), t: "var" }, "execução de fato, sem pausas"],
+     ["Aproveitamento do tempo", { v: cur.prod, t: "pct" }, { v: ant.prod, t: "pct" }, null, "serviço ÷ (serviço + deslocamento + material)"]],
+    ["“Mesmo intervalo anterior”: se o mês ainda não terminou, compara com os mesmos dias do mês anterior (ex.: 1 a 11 de dezembro × 1 a 11 de novembro).", "Variação: ▲ subiu / ▼ caiu em relação ao período anterior (para OS abertas e tempos, subir é ruim; para concluídas e horas, subir é bom).", "Metas de prazo SUGERIDAS (não oficiais): Emergência 8 h, Alta 2 dias, Média 5 dias, Baixa 10 dias."], { chaveValor: true });
+  const RM = rsMeses(D);
+  xlAba(X, "Abertas x resolvidas", "OS abertas em cada mês · como estão hoje", `Das ${RM.reduce((q, m) => q + m.ab, 0)} OS abertas nos últimos 12 meses, ${RM.reduce((q, m) => q + m.aberto, 0)} ainda não foram resolvidas.`,
+    [{ h: "Mês de abertura", w: 18 }, { h: "Abertas", w: 11, t: "int", tot: "sum" }, { h: "Já resolvidas", w: 12, t: "int", tot: "sum" }, { h: "% resolvidas", w: 15, t: "pct" }, { h: "Ainda em aberto", w: 13, t: "int", tot: "sum" }, { h: "Canceladas", w: 12, t: "int", tot: "sum" }, { h: "Com retrabalho", w: 13, t: "int", tot: "sum" }],
+    RM.map((m) => [m.rot, m.ab, m.res, m.ab ? (m.res / m.ab) * 100 : null, m.aberto, m.canc, m.nr]),
+    ["Cada linha agrupa as OS pela data em que foram ABERTAS e mostra como elas estão HOJE.", "“Ainda em aberto” em meses antigos = OS esquecidas na fila.", "Com retrabalho = OS em que o técnico disse “não resolvido” ao menos uma vez."], { total: true });
+  xlAba(X, "Semanas", "Demanda × entrega · últimas 12 semanas", `Entraram ${R.sem.reduce((q, x) => q + x.ab, 0)} e saíram ${R.sem.reduce((q, x) => q + x.co, 0)} OS em 12 semanas.`,
+    [{ h: "Semana (segunda)", w: 16 }, { h: "Entraram", w: 11, t: "int", tot: "sum" }, { h: "Saíram (concluídas)", w: 13, t: "int", tot: "sum" }, { h: "Saldo", w: 10, t: "sal", tot: "sum" }, { h: "Em aberto no fim", w: 14, t: "int" }],
+    R.sem.map((x) => [x.a.toLocaleDateString("pt-BR"), x.ab, x.co, x.co - x.ab, x.bl]), ["Saldo positivo (verde) = a fila diminuiu na semana; negativo (vermelho) = cresceu.", "A última semana pode estar em andamento."], { total: true });
+  xlAba(X, "Prazo", "Prazo por classificação · últimos 90 dias", "OS concluídas nos últimos 90 dias, comparadas com a meta sugerida de cada classificação.",
+    [{ h: "Classificação", w: 16 }, { h: "Concluídas", w: 11, t: "int", tot: "sum" }, { h: "No prazo", w: 10, t: "int", tot: "sum" }, { h: "Fora do prazo", w: 11, t: "int", tot: "sum" }, { h: "% no prazo", w: 15, t: "pct" }, { h: "Tempo típico", w: 12, t: "dias" }, { h: "9 em 10 terminam até", w: 13, t: "dias" }, { h: "Meta sugerida", w: 13, t: "dias" }],
+    R.prazo.map((x) => { const l = R.c90.filter((o) => o.prioridade === x.p), ok = l.filter((o) => rnLead(o) <= RN_META[x.p]).length; return [PRIO[x.p].rot, l.length, ok, l.length - ok, x.pct, x.med, x.p90, RN_META[x.p]]; }),
+    ["Tempo típico = mediana (metade das OS terminou antes disso). “9 em 10 até” = 90% das OS terminaram dentro desse tempo.", "Conta da abertura até a confirmação do técnico (tempo corrido). As metas são sugestões para discussão."], { total: true });
+  const tE = R.etapas.reduce((q, e) => q + e.v, 0) || 1;
+  xlAba(X, "Jornada da OS", "Onde o tempo da OS fica · últimos 90 dias", `Uma OS leva em média ${fmtMin(tE)} da abertura à confirmação.`,
+    [{ h: "Etapa", w: 22 }, { h: "Com quem", w: 14 }, { h: "Média por OS (h:mm)", w: 15, t: "dur", tot: "sum" }, { h: "% do tempo total", w: 16, t: "pct", ruim: true }],
+    R.etapas.map((e) => [e.r, e.q, e.v, (e.v / tE) * 100]), [`Base: ${R.tr.length} OS concluídas nos últimos 90 dias. Horas úteis do expediente de cada responsável (Emergência e Alta: tempo corrido).`, "A etapa com a maior barra é o principal gargalo."], { total: true });
+  const gT = R.gOrd.map((g) => { const ab = R.a90.filter((o) => o.nucleo_id === g), res = ab.filter((o) => o.status === "CONCLUÍDA"), ag = R.bk.filter((x) => x.o.nucleo_id === g), em = {}; ab.forEach((o) => { const k = o.equipamento || "Outros"; em[k] = (em[k] || 0) + 1; }); const te = Object.entries(em).sort((a, b) => b[1] - a[1])[0];
+    return [nomeN(g), ab.length, res.length, ab.length ? (res.length / ab.length) * 100 : null, ag.length, ag.filter((x) => x.d >= 7).length, rnMed(res.map(rnLead)), te ? `${te[0]} (${te[1]})` : ""]; });
+  xlAba(X, "Granjas", "Números por granja · últimos 90 dias", gT[0] ? `${gT[0][0]} teve mais OS (${gT[0][1]}).` : "Sem OS nos últimos 90 dias.",
+    [{ h: "Granja", w: 18 }, { h: "OS abertas", w: 11, t: "int", tot: "sum" }, { h: "Resolvidas", w: 11, t: "int", tot: "sum" }, { h: "% resolvidas", w: 15, t: "pct" }, { h: "Em aberto agora", w: 12, t: "int", tot: "sum" }, { h: "Há +7 dias", w: 10, t: "int", tot: "sum" }, { h: "Tempo típico até concluir", w: 13, t: "dias" }, { h: "Equipamento com mais OS", w: 30 }],
+    gT, ["OS abertas e resolvidas: últimos 90 dias. Em aberto agora: situação de hoje.", "Tempo típico = mediana do tempo até concluir das OS resolvidas."], { total: true });
+  const ws = xlAba(X, "Granja x equipamento", "Mapa granja × equipamento · últimos 90 dias", "Quantas OS cada granja teve em cada tipo de equipamento — quanto mais escuro, mais OS.",
+    [{ h: "Granja", w: 16 }, ...R.eOrd.map((e) => ({ h: e, w: 12, t: "int", tot: "sum" })), { h: "Total", w: 9, t: "int", tot: "sum" }],
+    R.gOrd.map((g) => [nomeN(g), ...R.eOrd.map((e) => R.cel[`${g}|${e}`] || null), R.totG(g)]), ["Células com 2 ou mais OS indicam reincidência: o mesmo tipo de problema voltando na mesma granja — candidato a preventiva ou troca."], { total: true });
+  if (R.gOrd.length && R.eOrd.length) ws.addConditionalFormatting({ ref: `B7:${xlLetra(R.eOrd.length + 1)}${6 + R.gOrd.length}`, rules: [{ type: "colorScale", priority: 2, cfvo: [{ type: "num", value: 0 }, { type: "max" }], color: [{ argb: "FFFFFFFF" }, { argb: "FF64748B" }] }] });
+  const avP = D.A.filter((a) => wDentro(a.avaliado_em, D.F.ini, R.fimP));
+  xlAba(X, "Equipe", "Horas trabalhadas e OS feitas por manutentor", "Atendimentos do período por manutentor.",
+    [{ h: "Manutentor", w: 20 }, { h: "Recebidas", w: 10, t: "int", tot: "sum" }, { h: "Finalizadas", w: 11, t: "int", tot: "sum" }, { h: "Horas trabalhadas", w: 12, t: "h", tot: "sum" }, { h: "Serviço", w: 10, t: "h", tot: "sum" }, { h: "Deslocamento", w: 12, t: "h", tot: "sum" }, { h: "Material", w: 10, t: "h", tot: "sum" },
+     { h: "% em serviço", w: 14, t: "pct" }, { h: "Execução média (h:mm)", w: 13, t: "dur" }, { h: "Não resolvidas", w: 11, t: "int", tot: "sum" }, { h: "Recusas", w: 9, t: "int", tot: "sum" }, { h: "Retrabalho", w: 14, t: "pct", ruim: true }, { h: "Na fila agora", w: 10, t: "int", tot: "sum" }],
+    R.equipe.map((x) => { const fin = D.A.filter((a) => a.manutentor_id === x.u.id && wDentro(a.finalizada_em, D.F.ini, R.fimP)), t = fin.map((a) => D.tAt(a)), sm = (k) => t.reduce((q, y) => q + y[k], 0) / 60, rec = D.A.filter((a) => a.manutentor_id === x.u.id && wDentro(a.direcionada_em, D.F.ini, R.fimP)), av = avP.filter((a) => a.manutentor_id === x.u.id);
+      const cf = av.filter((a) => a.resultado === "CONFIRMADO").length, nr = av.filter((a) => a.resultado === "NAO_RESOLVIDO").length, tr = sm("serv") + sm("des") + sm("mat");
+      return [x.u.nome, rec.length, fin.length, tr, sm("serv"), sm("des"), sm("mat"), tr ? (sm("serv") / tr) * 100 : null, fin.length ? (sm("serv") * 60) / fin.length : null, nr, av.filter((a) => a.resultado === "RECUSADO").length, cf + nr ? (nr / (cf + nr)) * 100 : null, x.fila]; }),
+    ["Horas trabalhadas = serviço + deslocamento + busca de material dos atendimentos finalizados no período (pausas não contam).", "% em serviço: barra verde, quanto maior melhor. Retrabalho: barra vermelha, quanto maior pior.", "Use como leitura de padrão — o volume depende do tipo de serviço que cada um recebe."], { total: true });
+  xlAba(X, "Em aberto", "OS em aberto hoje", `${R.bk.length} OS em aberto: ${R.bk.filter((x) => x.d >= 7).length} há mais de 7 dias, ${R.bk.filter((x) => x.d >= 30).length} há mais de 30.`,
+    [{ h: "OS", w: 10 }, { h: "Aberta em", w: 15 }, { h: "Dias", w: 7, t: "int" }, { h: "Faixa", w: 14 }, { h: "Granja", w: 14 }, { h: "Local", w: 13 }, { h: "Serviço", w: 36 }, { h: "Classificação", w: 13 }, { h: "Situação", w: 18 }, { h: "Com quem", w: 18 }, { h: "Já atendida?", w: 14 }],
+    R.bk.map((x) => [osId(x.o.id), fmtDH(x.o.aberta_em), Math.floor(x.d), x.d >= 30 ? "mais de 30 dias" : x.d >= 14 ? "14 a 30 dias" : x.d >= 7 ? "7 a 14 dias" : "até 7 dias", nomeN(x.o.nucleo_id), localCurto(x.o.galpoes), x.o.descricao || x.o.equipamento || "", PRIO[x.o.prioridade]?.rot || "A classificar", sitW(x.o)[0],
+      x.q[0] === "gestor" ? "Gestor" : x.q[1] === "PREDIAL" ? "Serviço predial" : nomeU(x.q[1]), ["ABERTA", "DIRECIONADA", "PENDENTE DE ATENDIMENTO"].includes(x.o.status) ? "Não" : "Sim"]),
+    ["Situação de hoje, independe do período escolhido. Da mais antiga para a mais nova.", "“Já atendida? Não” = nenhum manutentor começou o serviço (a direcionar, na fila ou devolvida).", "Filtre a coluna Faixa para ver só as com mais de 7, 14 ou 30 dias."]);
+  const oc = D.A.filter((a) => ["NAO_RESOLVIDO", "RECUSADO", "DEVOLVIDO"].includes(a.resultado) && wDentro(a.avaliado_em, D.F.ini, D.F.fim)).sort((a, b) => new Date(b.avaliado_em) - new Date(a.avaliado_em));
+  xlAba(X, "Recusas e não resolvidas", "Atendimentos que voltaram sem solução", `${oc.length} no período.`, [{ h: "OS", w: 10 }, { h: "Quando", w: 15 }, { h: "Tipo", w: 22 }, { h: "Manutentor", w: 18 }, { h: "Serviço", w: 34 }, { h: "Motivo / observação", w: 44 }],
+    oc.map((a) => { const o = D.os.get(a.os_id) || {}; return [osId(a.os_id), fmtDH(a.avaliado_em), { NAO_RESOLVIDO: "Técnico: não resolvido", RECUSADO: "Recusada pelo manutentor", DEVOLVIDO: "Devolvida ao gestor" }[a.resultado], nomeU(a.manutentor_id), o.descricao || o.equipamento || "", a.motivo_recusa || D.obsNao(a) || ""]; }),
+    ["Não resolvido = o técnico conferiu e o problema continuou (gera retrabalho). Recusada = o manutentor devolveu antes de fazer."]);
+  const cc = D.periodo.filter((o) => o.status === "CANCELADA");
+  xlAba(X, "Canceladas", "OS canceladas no período", `${cc.length} OS canceladas — ficam fora dos outros indicadores.`, [{ h: "OS", w: 10 }, { h: "Quando", w: 15 }, { h: "Por", w: 18 }, { h: "Motivo", w: 36 }, { h: "Observação", w: 44 }],
+    cc.map((o) => [osId(o.id), o.cancelada_em ? fmtDH(o.cancelada_em) : "", nomeU(o.cancelada_por), MOTIVO_CANC[o.cancel_motivo] || "", o.cancel_detalhe || ""]), ["Canceladas não entram nos totais de OS abertas, prazo e tempos."]);
+  xlIndice(X, ["Metas de prazo usadas são SUGESTÕES para discussão (não oficiais)."]);
+  const f = D.f; await xlSalvar(X, `relatorio-consolidado_${f.ano}${f.mes ? "-" + String(f.mes).padStart(2, "0") : ""}.xlsx`);
 }
 
 function ir(id) {
