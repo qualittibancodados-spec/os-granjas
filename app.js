@@ -5,7 +5,7 @@
    ===================================================================== */
 "use strict";
 const C = window.CONFIG;
-const VERSAO = "9.9.3";
+const VERSAO = "9.9.4";
 // Toda chamada ao servidor tem prazo: com sinal fraco, em vez de ficar "carregando" para sempre, avisa e deixa tentar de novo
 function fetchComPrazo(url, opts = {}) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
@@ -933,7 +933,22 @@ function rnDados(D) {
   const bk = D.abertos.map((o) => ({ o, d: wDias(o), q: comQuem(o, D.A) })).sort((a, b) => b.d - a.d);
   const faixas = [["< 7 dias", 0, 7], ["7–30 dias", 7, 30], ["> 30 dias", 30, 1e9]];
   const aging = [...Object.keys(PRIO), null].map((p) => ({ p, v: faixas.map(([, a, b]) => bk.filter((x) => (x.o.prioridade || null) === p && x.d >= a && x.d < b).length) })).filter((x) => x.v.some(Boolean));
-  return { F, fimP, parcial, cur, ant, m3, serie, meses, sem, j90, c90, a90, etapas, tr, prazo, cel, gOrd, eOrd, totG, totE, equipe, bk, aging, faixas };
+  const tecs = rnTecnicos(D, F.ini, fimP);
+  return { F, fimP, parcial, cur, ant, m3, serie, meses, sem, j90, c90, a90, etapas, tr, prazo, cel, gOrd, eOrd, totG, totE, equipe, bk, aging, faixas, tecs };
+}
+// confirmação do técnico: do fim do atendimento (manutentor finalizou) até o técnico conferir — por quem abriu a OS
+function rnTecnicos(D, a0, a1) {
+  const agora = new Date(), osM = new Map(D.todas.map((o) => [o.id, o])), P = {};
+  const pt = (uid) => (P[uid] = P[uid] || { uid, abertas: 0, conf: 0, nr: 0, t: [], tReal: [], ate24: 0, ag: [] });
+  D.todas.filter((o) => o.status !== "CANCELADA" && wDentro(o.aberta_em, a0, a1) && o.solicitante_id).forEach((o) => pt(o.solicitante_id).abertas++);
+  D.A.forEach((a) => { const o = osM.get(a.os_id); if (!o || !o.solicitante_id || !a.finalizada_em || a.destino === "PREDIAL") return;
+    const urg = ["EMERGENCIA", "ALTA"].includes(o.prioridade), dur = (b) => { const real = Math.max(0, (new Date(b) - new Date(a.finalizada_em)) / 6e4); return [urg ? real : minUteis(o.solicitante_id, a.finalizada_em, b), real]; };
+    if (["CONFIRMADO", "NAO_RESOLVIDO"].includes(a.resultado) && a.avaliado_em && wDentro(a.avaliado_em, a0, a1)) { const x = pt(o.solicitante_id), [u, r] = dur(a.avaliado_em);
+      x[a.resultado === "CONFIRMADO" ? "conf" : "nr"]++; x.t.push(u); x.tReal.push(r); if (r <= 1440) x.ate24++; }
+    else if (!a.resultado && !a.avaliado_em && o.status === "AGUARDANDO CONFIRMAÇÃO") { const [u, r] = dur(agora.toISOString()); pt(o.solicitante_id).ag.push({ o, u, r }); } });
+  return Object.values(P).filter((x) => x.t.length || x.ag.length).map((x) => { const n = x.t.length;
+    return { ...x, u: S.usuarios[x.uid], nome: nomeU(x.uid), n, med: rnMed(x.t), media: n ? x.t.reduce((s, v) => s + v, 0) / n : null, p24: n ? (x.ate24 / n) * 100 : null, maxAg: x.ag.length ? Math.max(...x.ag.map((y) => y.r)) : null }; })
+    .sort((a, b) => (b.media || 0) - (a.media || 0));
 }
 function rnInsights(R) {
   const L = [], { cur, ant } = R, p = (a, b) => (b ? Math.round(((a - b) / b) * 100) : null);
@@ -1034,6 +1049,14 @@ function dkSlides(R) {
       <div class="dk-jor-q">${[["Gestor", "encaminhar e classificar"], ["Manutentor", "fila, deslocamento, material, execução e pausas"], ["Técnico", "conferir e confirmar o serviço"]].map(([q, s]) => { const v = grp(q); return `<div style="--c:${corQ[q]}"><small>Com o ${q.toLowerCase()}</small><b>${fmtMin(v)}</b><div class="dk-bar"><i style="width:${(v / totE) * 100}%"></i></div><span>${Math.round((v / totE) * 100)}% do tempo · ${s}</span></div>`; }).join("")}</div></div>`;
   add("A jornada de uma OS · média dos últimos 90 dias", topE ? `Uma OS leva em média ${fmtMin(totE)} — a maior parte (${Math.round((topE.v / totE) * 100)}%) é ${topE.r.toLowerCase()}, com o ${topE.q.toLowerCase()}` : "Sem dados suficientes", jor,
     { ler: "A faixa vai da abertura (esquerda) até a confirmação (direita). O tamanho de cada pedaço é proporcional ao tempo. Cor indica quem é o responsável naquele momento.", sig: topE ? [`Reduzir <b>${topE.r.toLowerCase()}</b> pela metade encurtaria a OS em <b>${fmtMin(topE.v / 2)}</b>.`, `Base: ${R.tr.length} OS concluídas. Tempos em horas úteis do expediente (Emergência e Alta: corrido).`] : [] });
+  // ---------- 5b · confirmação por técnico
+  const TC = R.tecs, tcN = TC.reduce((s, x) => s + x.n, 0), tcAg = TC.reduce((s, x) => s + x.ag.length, 0), mxT = Math.max(1, ...TC.map((x) => x.media || 0)), tcMed = rnMed(TC.flatMap((x) => x.t));
+  const tcLent = TC.filter((x) => x.n >= 3)[0];
+  const tcv = TC.length ? `<div class="dk-tc"><div class="dk-tc-k"><div><b>${fmtMin(tcMed)}</b><span>tempo típico para confirmar</span></div><div><b>${tcN ? Math.round((TC.reduce((s, x) => s + x.ate24, 0) / tcN) * 100) : 0}%</b><span>confirmadas em até 24 h</span></div><div class="${tcAg ? "neg" : ""}"><b>${tcAg}</b><span>aguardando confirmação agora</span></div></div>
+    <table class="dk-tb"><thead><tr><th>Técnico</th><th class="n">Abertas</th><th class="n">Conferidas</th><th class="n">Não resolv.</th><th>Tempo médio p/ confirmar</th><th class="n">Até 24 h</th><th class="n">Aguardando</th></tr></thead><tbody>
+    ${TC.map((x) => `<tr><td><b>${esc(x.nome)}</b></td><td class="n">${x.abertas}</td><td class="n">${x.n}</td><td class="n">${x.nr || "—"}</td><td><div class="dk-tcb"><span class="dk-bar"><i style="width:${((x.media || 0) / mxT) * 100}%;${x === tcLent ? `background:${DK.vm}` : ""}"></i></span><b>${fmtMin(x.media)}</b></div></td><td class="n">${x.p24 == null ? "—" : Math.round(x.p24) + "%"}</td><td class="n">${x.ag.length ? `<b class="${x.maxAg > 1440 ? "neg" : ""}">${x.ag.length}</b>` : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="dk-vz">Nenhuma confirmação no período.</p>`;
+  add(`Confirmação dos técnicos · ${per}`, TC.length ? (tcLent ? `Conferir o serviço leva em média ${fmtMin(TC.reduce((s, x) => s + (x.media || 0) * x.n, 0) / Math.max(1, tcN))}; ${esc(tcLent.nome.split(" ")[0])} é quem mais demora` : `${tcN} serviço(s) conferidos pelos técnicos no período`) : "Sem confirmações no período", tcv,
+    { ler: "Conta do momento em que o manutentor <b>finalizou</b> até o técnico que abriu a OS <b>conferir</b> (resolvido ou não resolvido). Horas úteis do expediente do técnico (Emergência e Alta: corrido). “Até 24 h” usa tempo corrido.", sig: [`Enquanto o técnico não confere, a OS continua em aberto e conta contra o prazo.`, tcAg ? `<b>${tcAg}</b> serviço(s) já feitos esperando conferência agora.` : "Nenhum serviço esperando conferência agora."] });
   // ---------- 6 · onde quebra
   const G = R.gOrd.slice(0, 8).map((g) => ({ g, n: R.totG(g) })), mxG = Math.max(1, ...G.map((x) => x.n));
   const hot = Object.entries(R.cel).filter(([, v]) => v >= 2).sort((a, b) => b[1] - a[1]).slice(0, 5);
@@ -1333,6 +1356,11 @@ async function rsExcelCons(R, D) {
       const cf = av.filter((a) => a.resultado === "CONFIRMADO").length, nr = av.filter((a) => a.resultado === "NAO_RESOLVIDO").length, tr = sm("serv") + sm("des") + sm("mat");
       return [x.u.nome, rec.length, fin.length, tr, sm("serv"), sm("des"), sm("mat"), tr ? (sm("serv") / tr) * 100 : null, fin.length ? (sm("serv") * 60) / fin.length : null, nr, av.filter((a) => a.resultado === "RECUSADO").length, cf + nr ? (nr / (cf + nr)) * 100 : null, x.fila]; }),
     ["Horas trabalhadas = serviço + deslocamento + busca de material dos atendimentos finalizados no período (pausas não contam).", "% em serviço: barra verde, quanto maior melhor. Retrabalho: barra vermelha, quanto maior pior.", "Use como leitura de padrão — o volume depende do tipo de serviço que cada um recebe."], { total: true });
+  xlAba(X, "Confirmação técnicos", "Tempo para o técnico confirmar o serviço", R.tecs.length ? `${R.tecs.reduce((s, x) => s + x.n, 0)} serviços conferidos no período; ${R.tecs.reduce((s, x) => s + x.ag.length, 0)} aguardando agora.` : "Sem confirmações no período.",
+    [{ h: "Técnico", w: 22 }, { h: "OS abertas", w: 10, t: "int", tot: "sum" }, { h: "Conferidas", w: 10, t: "int", tot: "sum" }, { h: "Resolvido", w: 10, t: "int", tot: "sum" }, { h: "Não resolvido", w: 11, t: "int", tot: "sum" }, { h: "Tempo médio (h:mm)", w: 13, t: "dur" }, { h: "Típico (h:mm)", w: 12, t: "dur" },
+     { h: "Mais demorado (h:mm)", w: 13, t: "dur" }, { h: "% em até 24 h", w: 15, t: "pct" }, { h: "Aguardando agora", w: 11, t: "int", tot: "sum" }, { h: "Espera mais antiga (dias)", w: 13, t: "dias" }],
+    R.tecs.map((x) => [x.nome, x.abertas, x.n, x.conf, x.nr, x.media, x.med, x.t.length ? Math.max(...x.t) : null, x.p24, x.ag.length, x.maxAg == null ? null : x.maxAg]),
+    ["Tempo para confirmar = do manutentor finalizar até o técnico que abriu a OS conferir (resolvido ou não resolvido), em horas úteis do expediente do técnico (Emergência e Alta: tempo corrido).", "% em até 24 h usa tempo corrido: barra verde, quanto maior melhor.", "Aguardando agora = serviços já finalizados pelo manutentor que o técnico ainda não conferiu (situação de hoje)."], { total: true });
   xlAba(X, "Em aberto", "OS em aberto hoje", `${R.bk.length} OS em aberto: ${R.bk.filter((x) => x.d >= 7).length} há mais de 7 dias, ${R.bk.filter((x) => x.d >= 30).length} há mais de 30.`,
     [{ h: "OS", w: 10 }, { h: "Aberta em", w: 15 }, { h: "Dias", w: 7, t: "int" }, { h: "Faixa", w: 14 }, { h: "Granja", w: 14 }, { h: "Local", w: 13 }, { h: "Serviço", w: 36 }, { h: "Classificação", w: 13 }, { h: "Situação", w: 18 }, { h: "Com quem", w: 18 }, { h: "Já atendida?", w: 14 }],
     R.bk.map((x) => [osId(x.o.id), fmtDH(x.o.aberta_em), Math.floor(x.d), x.d >= 30 ? "mais de 30 dias" : x.d >= 14 ? "14 a 30 dias" : x.d >= 7 ? "7 a 14 dias" : "até 7 dias", nomeN(x.o.nucleo_id), localCurto(x.o.galpoes), x.o.descricao || x.o.equipamento || "", PRIO[x.o.prioridade]?.rot || "A classificar", sitW(x.o)[0],

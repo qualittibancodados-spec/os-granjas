@@ -2259,6 +2259,13 @@ table.rt .linkish { font-size: 13px; }
   .dk-jor-q small { font-size: 13px; color: #475569; font-weight: 600; } .dk-jor-q b { display: block; font-size: 28px; font-weight: 800; margin-top: 2px; } .dk-jor-q span { font-size: 12.5px; color: #64748B; }
   /* onde quebra */
   .dk-qb { display: grid; grid-template-columns: 1.1fr 1fr; gap: 30px; }
+  .dk-tc-k { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
+  .dk-tc-k > div { border: 1px solid #E2E8F0; background: #F8FAFC; padding: 12px 16px; }
+  .dk-tc-k b { display: block; font-size: 30px; font-weight: 800; color: #1E293B; line-height: 1.1; }
+  .dk-tc-k span { font-size: 13px; color: #64748B; }
+  .dk-tc-k .neg { background: #FDEEF0; border-color: #F4B5BB; } .dk-tc-k .neg b { color: #C8102E; }
+  .dk-tcb { display: flex; align-items: center; gap: 10px; } .dk-tcb .dk-bar { flex: 1; min-width: 60px; margin: 0; } .dk-tcb b { min-width: 64px; text-align: right; }
+  .dk-tc .neg { color: #C8102E; }
   .dk-qb h4, .dk-bk h4 { font-size: 14px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: .05em; margin: 0 0 12px; }
   .dk-rk { display: grid; grid-template-columns: 22px 120px 1fr 34px; align-items: center; gap: 10px; margin-bottom: 9px; font-size: 14.5px; }
   .dk-rkn { font-size: 12px; font-weight: 800; color: #94A3B8; } .dk-rk .l { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
