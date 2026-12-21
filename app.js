@@ -5,7 +5,7 @@
    ===================================================================== */
 "use strict";
 const C = window.CONFIG;
-const VERSAO = "9.9.5";
+const VERSAO = "9.9.6";
 // Toda chamada ao servidor tem prazo: com sinal fraco, em vez de ficar "carregando" para sempre, avisa e deixa tentar de novo
 function fetchComPrazo(url, opts = {}) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
@@ -552,7 +552,7 @@ const nqEqHTML = (Q, lim = 99) => { const mx = Math.max(1, ...Q.eq.flatMap((x) =
 const nqAbHTML = (Q) => { const mx = Math.max(1, ...Q.ab.map((x) => x.n)), fxM = Math.max(1, ...Q.ab.flatMap((x) => x.fx));
   const cel = (v) => { const t = v / fxM; return `<td class="nq-c" style="background:${v ? `rgba(30,41,59,${0.08 + t * 0.82})` : "#fff"};color:${t > 0.45 ? "#fff" : "#1E293B"}">${v || ""}</td>`; };
   return Q.ab.length ? `<table class="nq-t"><thead><tr><th>Núcleo</th><th class="n">Abertas</th><th>Situação pelo prazo da classificação</th><th class="n">Vencidas</th><th class="n">Emerg./Alta venc.</th>${NQ_FX.map(([r]) => `<th class="n">${r}</th>`).join("")}</tr></thead><tbody>
-    ${Q.ab.map((x) => `<tr><td><b>${esc(x.nome)}</b></td><td class="n"><b>${x.n}</b></td><td><div class="nq-sb" style="width:${(x.n / mx) * 100}%">${[["v", x.venc], ["s", x.semc], ["o", x.ok]].map(([c, v]) => (v ? `<i class="${c}" style="flex:${v}">${v}</i>` : "")).join("")}</div></td>
+    ${Q.ab.map((x) => `<tr><td><b>${esc(x.nome)}</b></td><td class="n"><b>${x.n}</b></td><td><div class="nq-sbw"><div class="nq-sb" style="width:${(x.n / mx) * 88}%">${[["v", x.venc], ["s", x.semc], ["o", x.ok]].map(([c, v]) => (v ? `<i class="${c}" style="flex:${v}" title="${v}">${v / mx >= 0.07 ? v : ""}</i>` : "")).join("")}</div><b>${x.n}</b></div></td>
       <td class="n"><b class="${x.venc ? "neg" : ""}">${x.venc || "—"}</b></td><td class="n">${x.crit ? `<b class="neg">${x.crit}</b>` : "—"}</td>${x.fx.map(cel).join("")}</tr>`).join("")}</tbody></table>
     <div class="nq-leg"><span><i class="v"></i>Vencidas pela meta</span><span><i class="s"></i>Sem classificação (sem prazo definido)</span><span><i class="o"></i>Dentro do prazo</span><span class="muted">Faixas de idade: quanto mais escuro, mais OS.</span></div>` : `<p class="muted">Nenhuma OS em aberto.</p>`; };
 const wBarras = (lst, { cor = "#475467", fmt = (v) => v, sub = null, max = null, onClick = null, topo = true } = {}) => {
@@ -2032,7 +2032,9 @@ function proximoPasso(o) {
     if (meu) return box("#2F6BD9", "tool", `Você está apoiando esta OS desde ${fmtDH(meu.inicio)}`, `O responsável é ${esc(nomeU(o.manutentor_id))}. Suas horas de apoio contam até você encerrar, até a OS ser finalizada ou até você iniciar a sua própria OS (o que vier primeiro).`,
       b("encerrar-apoio", "Encerrar meu apoio", "btn-primary", "check")); }
   if (tem("gestor") && ["ABERTA", "PENDENTE DE ATENDIMENTO"].includes(o.status))
-    return box("var(--s-aberta)", "send", "Precisa de direcionamento", "Defina a classificação e escolha quem vai atender.", b("direcionar", "Classificar e direcionar", "btn-primary", "send"));
+    return box("var(--s-aberta)", "send", o.status === "PENDENTE DE ATENDIMENTO" ? "Voltou para você: direcione de novo ou cancele" : "Precisa de direcionamento",
+      o.status === "PENDENTE DE ATENDIMENTO" ? "Defina quem vai atender. Se a OS não faz mais sentido (duplicada, já resolvida, aberta por engano), cancele justificando." : "Defina a classificação e escolha quem vai atender. Se a OS não deve ser atendida (duplicada, já resolvida, aberta por engano), cancele justificando.",
+      b("cancelar", "Cancelar OS", "btn-canc-forte", "x") + b("direcionar", "Classificar e direcionar", "btn-primary", "send"));
   if (tem("manutentor") && o.manutentor_id === S.eu.id && o.status === "DIRECIONADA")
     return box("var(--s-direcionada)", "tool", "Direcionada para você", "Ao sair para atender, toque em Iniciar e diga se está indo até o local, indo buscar material ou se já vai começar o serviço. Se não puder atender, recuse explicando o motivo.",
       b("recusar", "Recusar", "btn-danger") + b("iniciar", "Iniciar atendimento", "btn-primary", "play"));
@@ -2112,7 +2114,7 @@ function detalheHTML(o, hist, at, lead, pausas = []) {
     <div class="steps">${steps}</div>
     ${pend && ult ? `<div class="pend-box">${ic("undo")}<div><b>${esc(ult.evento)}</b>${ult.detalhe ? `<p>“${esc(ult.detalhe)}”</p>` : ""}</div></div>` : ""}
     <dl class="det-grid">${grid.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
-    ${proximoPasso(o)}${podeCancelar(o) ? `<div class="canc-row"><button class="btn btn-sm btn-canc" data-acao="cancelar">${ic("x")}Cancelar esta OS</button></div>` : ""}
+    ${proximoPasso(o)}${podeCancelar(o) && !(tem("gestor") && ["ABERTA", "PENDENTE DE ATENDIMENTO"].includes(o.status)) ? `<div class="canc-row"><button class="btn btn-sm btn-canc" data-acao="cancelar">${ic("x")}Cancelar esta OS</button></div>` : ""}
     ${blocoResp}
     <div class="tabs" role="tablist"><button data-t="at" aria-selected="true">Atendimentos (${at.length})</button><button data-t="hist" aria-selected="false">Linha do tempo</button>${lead ? `<button data-t="lead" aria-selected="false">Tempos</button>` : ""}</div>
     <div data-tab="at">${ciclos || `<div class="zero">Ainda não foi direcionada.</div>`}</div>
@@ -2172,8 +2174,9 @@ async function folhaDirecionar(o, fim) {
       <div class="sub-label">Outro líder (manutentor)</div><div id="apBox"><div class="muted" style="font-size:13px">Escolha o manutentor responsável primeiro.</div></div>
       <div class="sub-label">Ajudantes</div>${chipsAjudantes([])}${NOTA_APOIO}</div>
       <p class="err" id="erroD"></p>`,
-    rodape: `<button class="btn" data-fechar>Cancelar</button><button class="btn btn-primary" id="okD">${ic("send")}Direcionar</button>`,
+    rodape: `${podeCancelar(o) ? `<button class="btn btn-canc-forte rod-esq" id="cancD">${ic("x")}Cancelar OS</button>` : ""}<button class="btn" data-fechar>Voltar</button><button class="btn btn-primary" id="okD">${ic("send")}Direcionar</button>`,
     aoAbrir: (el, fechar) => {
+      if ($("#cancD", el)) $("#cancD", el).onclick = () => { fechar(); setTimeout(() => folhaCancelar(o), 220); };
       marcar($("#prios", el), ".prio-opt"); marcar($("#pessoas", el), ".person"); ligarChips(el);
       let ocup = {}; ocupacaoAgora().then((x) => (ocup = x));
       $("#pessoas", el).addEventListener("click", () => setTimeout(() => { const u = $(".person[aria-checked=true]", el)?.dataset.u; if (!u) return;
@@ -2296,18 +2299,18 @@ function folhaCancelar(o) {
       <div class="label">Motivo do cancelamento</div>
       <div class="people" id="cMot">${Object.entries(MOTIVO_CANC).map(([k, r]) => `<button type="button" class="person" data-m="${k}" aria-checked="false"><span><b>${r}</b></span></button>`).join("")}</div>
       <label class="field" id="cRefF" hidden style="margin-top:12px"><span>Qual OS ou preventiva resolveu? <em>(opcional)</em></span><input class="input" id="cRef" placeholder="Ex.: OS-0052" maxlength="20"></label>
-      <label class="field" style="margin-top:12px"><span id="cDetR">Observação <em>(opcional)</em></span><textarea class="input" id="cDet" rows="2" maxlength="300" placeholder="Explique em poucas palavras"></textarea></label>
+      <label class="field" style="margin-top:12px"><span id="cDetR">${souTec ? "Observação <em>(opcional)</em>" : "Justificativa <em>(obrigatório)</em>"}</span><textarea class="input" id="cDet" rows="2" maxlength="300" placeholder="${souTec ? "Explique em poucas palavras" : "Ex.: duplicada da OS-0123, mesmo exaustor do aviário 3"}"></textarea></label>
       <p class="err" id="erroC"></p>`,
     rodape: `<button class="btn" data-fechar>Voltar</button><button class="btn btn-danger" id="okC">${ic("x")}Cancelar OS</button>`,
     aoAbrir: (el, fechar) => {
       let mot = null;
       $("#cMot", el).addEventListener("click", (e) => { const b = e.target.closest("[data-m]"); if (!b) return; mot = b.dataset.m;
         $$("#cMot .person", el).forEach((x) => x.setAttribute("aria-checked", x === b)); $("#cRefF", el).hidden = mot !== "RESOLVIDA";
-        $("#cDetR", el).innerHTML = mot === "OUTRO" ? "Explique o motivo <em>(obrigatório)</em>" : "Observação <em>(opcional)</em>"; });
+        $("#cDetR", el).innerHTML = mot === "OUTRO" || !souTec ? "Justificativa <em>(obrigatório)</em>" : "Observação <em>(opcional)</em>"; });
       $("#okC", el).onclick = (e) => {
         if (!mot) return ($("#erroC", el).textContent = "Escolha o motivo.");
         const ref = $("#cRef", el).value.trim(), det = $("#cDet", el).value.trim();
-        if (mot === "OUTRO" && det.length < 5) return ($("#erroC", el).textContent = "Explique o motivo (mínimo de 5 caracteres).");
+        if ((mot === "OUTRO" || !souTec) && det.length < 10) { $("#cDet", el).focus(); return ($("#erroC", el).textContent = "Escreva a justificativa do cancelamento (mínimo de 10 caracteres)."); }
         busy(e.currentTarget, async () => {
           await rpc("cancelar_os", { p_os: o.id, p_motivo: mot, p_detalhe: [ref && `Resolvida em ${ref}`, det].filter(Boolean).join(" · ") || null });
           fechar(); fecharPagina(); recarregar(); toast(`${osId(o.id)} cancelada. ${souTec ? "O gestor foi avisado." : "O técnico foi avisado."}`);

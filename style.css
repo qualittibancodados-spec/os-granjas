@@ -2592,3 +2592,11 @@ table.rt .linkish { font-size: 13px; }
 .dk .nq-h > b { font-size: 14px; max-width: 100%; }
 .dk .nq-r { grid-template-columns: minmax(0, 1fr) 46px 20px; gap: 6px; }
 .dk .nq { padding: 9px 10px 8px; }
+.nq-sbw { display: flex; align-items: center; gap: 6px; } .nq-sbw > b { font-size: 12px; color: #1E293B; }
+.nq-t tbody tr:nth-child(even) td:not(.nq-c) { background: #F8FAFC; }
+
+/* v9.9.6 · cancelar OS visível (gestor) */
+.btn-canc-forte { background: #fff !important; border: 1px solid #E7A3AE !important; color: #B00E28 !important; font-weight: 700; }
+.btn-canc-forte:hover { background: #FDF2F4 !important; border-color: #C8102E !important; }
+.btn-canc-forte svg { color: #C8102E; }
+.rod-esq { margin-right: auto; }
