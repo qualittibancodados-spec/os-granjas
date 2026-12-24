@@ -5,7 +5,7 @@
    ===================================================================== */
 "use strict";
 const C = window.CONFIG;
-const VERSAO = "9.9.6";
+const VERSAO = "9.9.8";
 // Toda chamada ao servidor tem prazo: com sinal fraco, em vez de ficar "carregando" para sempre, avisa e deixa tentar de novo
 function fetchComPrazo(url, opts = {}) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
@@ -129,6 +129,7 @@ const pausaLonga = (o) => o.pausada_em && MOTIVOS[o.pausa_motivo]?.lim != null &
 const UNIDADES = ["un", "m", "kg", "L", "pç", "cx", "rolo", "par"];
 
 /* ---------------- formatação ---------------- */
+const fmtD = (ts) => ts ? new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(ts)) : "—";
 const osId = (n) => `OS-${String(n).padStart(4, "0")}`;
 const fmtDH = (ts) => ts ? new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(ts)).replace(",", " ·") : "—";
 function fmtMin(m) {
@@ -2487,6 +2488,15 @@ const minEntre = (f, i) => (f && i ? (new Date(f) - new Date(i)) / 6e4 : null);
 const barras = (it, max) => `<div class="bars">${it.map((x) => `<div class="bar"><span class="l">${x.l}</span><span class="t"><i style="width:${max ? (x.v / max) * 100 : 0}%;--bc:${x.c || "var(--ink-2)"}"></i></span><b>${x.txt ?? x.v}</b>${x.e !== undefined ? `<em>${x.e}</em>` : ""}</div>`).join("")}</div>`;
 const card2 = (t, sub, id, wide = false) => `<section class="card${wide ? " wide" : ""}"><h3>${t}</h3><p class="muted">${sub}</p><div id="${id}"></div></section>`;
 
+// baixa no sistema: a lista de materiais do painel (com o "Lançado"), aberta direto pelos Controles — também no computador
+async function viewBaixas() {
+  await viewPainel();
+  const c = $("#view .content"); if (!c) return; c.classList.add("baixas");
+  c.insertAdjacentHTML("afterbegin", abasCtl("baixa"));
+  $("#cAba").onclick = (e) => { const b = e.target.closest("[data-a]"); if (b) viewControles(b.dataset.a); };
+  $("#pSeg [data-v=mat]")?.click(); if ($("#pSeg")) $("#pSeg").hidden = true;
+  const sm = $(".pnl-tit small"); if (sm) sm.textContent = "Baixa no sistema · material do estoque dos carros";
+}
 async function viewPainel() {
   $("#view").innerHTML = `<div class="content pnl">
     <header class="pnl-cab"><div class="pnl-tit"><small>Painel de manutenção das granjas</small><h2 id="pnlTit">Últimos 30 dias</h2><p id="pnlSub">Todas as granjas · corretivas e preventivas</p></div>
@@ -2845,20 +2855,26 @@ function viewHorarios() {
       <button class="btn" data-ed="padrao">Editar padrão</button></div>
       <div class="hor-res"><b>${resumoJornada(P0)}</b><span class="hor-tot ${Math.abs(h0 - 44) > 0.01 ? "dif" : "ok"}">${h0.toLocaleString("pt-BR")} h por semana</span></div>
       ${Math.abs(h0 - 44) > 0.01 ? `<p class="note" style="margin-top:10px">O padrão soma <b>${h0.toLocaleString("pt-BR")} h</b>, e a jornada contratual é de <b>44 h</b>. Ajuste o almoço ou o sábado para bater (ex.: sábado até as 11h).</p>` : ""}</section>
-    <section class="card"><h3>Horário de cada funcionário</h3><p class="muted">Quem tem horário diferente do padrão (turno, escala) pode ter o seu. Os tempos de espera de cada um passam a contar no horário dele.</p>
+    <section class="card"><h3>Horário de cada funcionário</h3><p class="muted">Quem tem horário diferente do padrão (turno, escala) pode ter o seu. Os tempos de espera de cada um passam a contar no horário dele${S.jh ? ", <b>a partir da data informada</b>: antes dela, os relatórios usam o horário anterior" : ""}. Gestores podem ficar <b>sem horário fixo</b>.</p>
       <div class="tbl"><table class="t hor-t"><thead><tr><th>Nome</th><th>Função</th><th>Expediente</th><th class="n">Horas/semana</th><th></th></tr></thead><tbody>
-      ${pessoas.map((u) => { const j = jornadaDe(u.id), prop = !!S.jornadas?.[u.id];
+      ${pessoas.map((u) => { const J = jornadaEm(u.id), j = J.dias, prop = J.proprio, fut = S.jh && (S.jh[u.id] || []).find((x) => x.desde > Date.now());
+        const desde = J.desde && J.desde > JH_INI("2000-01-02") ? `<span class="tag">desde ${fmtD(J.desde)}</span>` : "";
         return `<tr><td><span class="who-cell">${av(u.id)}${esc(u.nome)}</span></td><td>${u.perfis.map((p) => `<span class="chip">${PERFIS[p].nome}</span>`).join("")}</td>
-          <td>${resumoJornada(j)} ${prop ? `<span class="tag ok">próprio</span>` : `<span class="tag">padrão</span>`}</td><td class="n"><b>${horasSemana(j).toLocaleString("pt-BR")} h</b></td><td class="n"><button class="btn btn-sm" data-ed="${u.id}">Editar</button></td></tr>`; }).join("")}</tbody></table></div></section></div>`;
+          <td>${J.sem ? `<b>Sem horário fixo</b> <span class="tag">mede no padrão</span>` : `${resumoJornada(j)} ${prop ? `<span class="tag ok">próprio</span>` : `<span class="tag">padrão</span>`}`} ${desde}${fut ? ` <span class="tag hor-fut">muda em ${fmtD(fut.desde)}</span>` : ""}</td><td class="n"><b>${J.sem ? "—" : `${horasSemana(j).toLocaleString("pt-BR")} h`}</b></td><td class="n"><button class="btn btn-sm" data-ed="${u.id}">Editar</button></td></tr>`; }).join("")}</tbody></table></div></section></div>`;
   $("#cAba").onclick = (e) => { const b = e.target.closest("[data-a]"); if (b) viewControles(b.dataset.a); };
   $$("[data-ed]").forEach((b) => (b.onclick = () => folhaJornada(b.dataset.ed === "padrao" ? null : b.dataset.ed)));
 }
 function folhaJornada(uid) {
-  const base = JSON.parse(JSON.stringify(uid ? jornadaDe(uid) : S.jornadaPadrao || JORNADA_PADRAO)), prop = uid && !!S.jornadas?.[uid];
+  const J0 = uid ? jornadaEm(uid) : { dias: jornadaDe(null) }, base = JSON.parse(JSON.stringify(J0.dias)), prop = uid && J0.proprio, hoje = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10);
+  const hist = S.jh ? (S.jh[uid || ""] || []).slice().reverse() : [];
+  const histTxt = (e) => (e.sem ? "Sem horário fixo" : e.dias ? resumoJornada(e.dias) : "Expediente padrão");
   const linha = (d) => { const t = base[d] || []; return `<div class="hj-l" data-d="${d}"><b>${DIAS_SEM[d]}</b>${[0, 1].map((i) => `<span class="hj-t"><input type="time" class="input" data-i="${i}" data-k="0" value="${t[i]?.[0] || ""}"><em>às</em><input type="time" class="input" data-i="${i}" data-k="1" value="${t[i]?.[1] || ""}"></span>`).join("")}</div>`; };
   folha({ titulo: uid ? `Horário de ${esc(nomeU(uid))}` : "Expediente padrão da empresa", sub: "Dois turnos por dia (antes e depois do almoço). Deixe em branco nos dias de folga.",
-    corpo: `<div class="hj">${ORD_DIAS.map(linha).join("")}</div><div class="hj-tot">Total: <b id="hjTot"></b> por semana <span id="hjAviso"></span></div><p class="err" id="erroJ"></p>`,
-    rodape: `${uid ? `<button class="btn" id="jPad" ${prop ? "" : "disabled"}>Voltar ao padrão</button>` : ""}<button class="btn" data-fechar>Cancelar</button><button class="btn btn-primary" id="jOk">${ic("check")}Salvar</button>`,
+    corpo: `${S.jh ? `<label class="field hj-desde"><span>Vale a partir de <em>(os relatórios usam o horário anterior antes desta data)</em></span><input type="date" class="input" id="jDesde" value="${hoje}"></label>` : ""}
+      ${uid && S.jh ? `<label class="hj-sem"><input type="checkbox" id="jSem" ${J0.sem ? "checked" : ""}><span><b>Sem horário fixo</b><small>Para gestores e quem não cumpre escala. As esperas dele são medidas no expediente padrão da empresa.</small></span></label>` : ""}
+      <div class="hj" id="hjDias">${ORD_DIAS.map(linha).join("")}</div><div class="hj-tot" id="hjTotL">Total: <b id="hjTot"></b> por semana <span id="hjAviso"></span></div><p class="err" id="erroJ"></p>
+      ${hist.length ? `<div class="hj-hist"><div class="label">Histórico</div>${hist.map((e) => `<div class="hj-hi"><span><b>${e.desde <= JH_INI("2000-01-02") ? "Desde o início" : `A partir de ${fmtD(e.desde)}`}</b>${histTxt(e)}${e.desde > Date.now() ? ` <span class="tag hor-fut">futuro</span>` : ""}</span>${hist.length > 1 || uid ? `<button class="btn btn-sm" data-xh="${e.id}">Excluir</button>` : ""}</div>`).join("")}</div>` : ""}`,
+    rodape: `${uid ? `<button class="btn" id="jPad" ${prop || J0.sem ? "" : "disabled"}>Voltar ao padrão</button>` : ""}<button class="btn" data-fechar>Cancelar</button><button class="btn btn-primary" id="jOk">${ic("check")}Salvar</button>`,
     aoAbrir: (el, fechar) => {
       const ler = () => { const j = {}; let erro = "";
         $$(".hj-l", el).forEach((l) => { const d = +l.dataset.d, ts = [0, 1].map((i) => [$(`[data-i="${i}"][data-k="0"]`, l).value, $(`[data-i="${i}"][data-k="1"]`, l).value]).filter(([a, b]) => a || b);
@@ -2866,9 +2882,17 @@ function folhaJornada(uid) {
         return { j, erro }; };
       const atual = () => { const { j } = ler(), h = horasSemana(j); $("#hjTot", el).textContent = `${h.toLocaleString("pt-BR")} h`; $("#hjAviso", el).innerHTML = Math.abs(h - 44) < 0.01 ? `<span class="tag ok">44 h</span>` : `<span class="tag">contrato: 44 h</span>`; };
       el.addEventListener("input", atual); atual();
-      $("#jPad", el)?.addEventListener("click", (e) => busy(e.currentTarget, async () => { await rpc("salvar_horario", { p_usuario: uid, p_dias: null }); await carregarJornadas(); fechar(); toast("Voltou para o expediente padrão."); viewHorarios(); }));
-      $("#jOk", el).onclick = (e) => { const { j, erro } = ler(); if (erro) return ($("#erroJ", el).textContent = erro); if (!Object.keys(j).length) return ($("#erroJ", el).textContent = "Informe pelo menos um dia de trabalho.");
-        busy(e.currentTarget, async () => { await rpc("salvar_horario", { p_usuario: uid, p_dias: j }); await carregarJornadas(); fechar(); toast("Horário salvo."); viewHorarios(); }); };
+      const semT = () => { const sem = !!$("#jSem", el)?.checked; $("#hjDias", el).hidden = $("#hjTotL", el).hidden = sem; };
+      $("#jSem", el)?.addEventListener("change", semT); semT();
+      const desde = () => $("#jDesde", el)?.value || null;
+      const salvar = (btn, dias, sem, msg) => { if (S.jh && !desde()) return ($("#erroJ", el).textContent = "Informe a partir de quando vale.");
+        busy(btn, async () => { await (S.jh ? rpc("salvar_horario_v2", { p_usuario: uid, p_dias: dias, p_desde: desde(), p_sem: sem }) : rpc("salvar_horario", { p_usuario: uid, p_dias: dias }));
+          await carregarJornadas(); fechar(); toast(S.jh ? `${msg} Vale a partir de ${fmtD(JH_INI(desde()))}.` : msg); viewHorarios(); }); };
+      $("#jPad", el)?.addEventListener("click", (e) => salvar(e.currentTarget, null, false, "Voltou para o expediente padrão."));
+      $$("[data-xh]", el).forEach((b) => (b.onclick = (e) => busy(e.currentTarget, async () => { await rpc("excluir_horario_hist", { p_id: +b.dataset.xh }); await carregarJornadas(); fechar(); toast("Registro do histórico excluído."); viewHorarios(); })));
+      $("#jOk", el).onclick = (e) => { if ($("#jSem", el)?.checked) return salvar(e.currentTarget, null, true, "Marcado como sem horário fixo.");
+        const { j, erro } = ler(); if (erro) return ($("#erroJ", el).textContent = erro); if (!Object.keys(j).length) return ($("#erroJ", el).textContent = "Informe pelo menos um dia de trabalho.");
+        salvar(e.currentTarget, j, false, "Horário salvo."); };
     } });
 }
 const situacaoU = (u) => (u.excluido_em ? "excluido" : u.ativo ? "ativo" : "bloqueado");
@@ -2980,18 +3004,32 @@ const dataBR = (x) => x.toLocaleDateString("pt-BR", { timeZone: TZ });
 const DIAS_SEM = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const JORNADA_PADRAO = { 1: [["07:00", "11:00"], ["13:00", "17:00"]], 2: [["07:00", "11:00"], ["13:00", "17:00"]], 3: [["07:00", "11:00"], ["13:00", "17:00"]],
   4: [["07:00", "11:00"], ["13:00", "17:00"]], 5: [["07:00", "11:00"], ["13:00", "17:00"]], 6: [["07:00", "12:00"]] };
-const jornadaDe = (uid) => (uid && S.jornadas?.[uid]) || S.jornadaPadrao || JORNADA_PADRAO;
+// horário que valia numa data (ms): com o histórico (jornadas_hist) usa o vigente naquele dia; sem ele, o atual
+const JH_INI = (d) => Date.parse(`${d}T00:00:00-03:00`);
+function jornadaEm(uid, ts = Date.now()) {
+  const pad = () => { const l = S.jh?.[""]; let r = null; if (l) for (const e of l) if (e.desde <= ts) r = e; return r?.dias || S.jornadaPadrao || JORNADA_PADRAO; };
+  if (!S.jh) return { dias: (uid && S.jornadas?.[uid]) || S.jornadaPadrao || JORNADA_PADRAO, proprio: !!(uid && S.jornadas?.[uid]) };
+  let e = null; if (uid) for (const x of S.jh[uid] || []) if (x.desde <= ts) e = x;
+  if (e?.sem) return { dias: pad(), sem: true, desde: e.desde, id: e.id };
+  if (e?.dias) return { dias: e.dias, proprio: true, desde: e.desde, id: e.id };
+  return { dias: pad(), desde: e?.desde };
+}
+const jornadaDe = (uid) => jornadaEm(uid).dias;
 const minHora = (t) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + (m || 0); };
 const horasSemana = (j) => Object.values(j || {}).flat().reduce((s2, [a, b]) => s2 + Math.max(0, minHora(b) - minHora(a)), 0) / 60;
 function minUteis(uid, a, b) {
   if (!a || !b) return 0; const t0 = +new Date(a), t1 = +new Date(b); if (!(t1 > t0)) return 0;
-  const j = jornadaDe(uid), OFF = 3 * 36e5, d0 = new Date(t0 - OFF); d0.setUTCHours(0, 0, 0, 0); let dia = d0.getTime() + OFF, s = 0;
-  while (dia < t1) { for (const [i, f] of j[new Date(dia - OFF).getUTCDay()] || []) { const x0 = Math.max(dia + minHora(i) * 6e4, t0), x1 = Math.min(dia + minHora(f) * 6e4, t1); if (x1 > x0) s += x1 - x0; } dia += 864e5; }
+  const OFF = 3 * 36e5, d0 = new Date(t0 - OFF); d0.setUTCHours(0, 0, 0, 0); let dia = d0.getTime() + OFF, s = 0, j = null, jAte = -Infinity;
+  const troca = S.jh ? [...(S.jh[uid] || []), ...(S.jh[""] || [])].map((e) => e.desde).sort((a, b) => a - b) : [];
+  while (dia < t1) { if (!j || dia >= jAte) { j = jornadaEm(uid, dia).dias; jAte = troca.find((x) => x > dia) ?? Infinity; }
+    for (const [i, f] of j[new Date(dia - OFF).getUTCDay()] || []) { const x0 = Math.max(dia + minHora(i) * 6e4, t0), x1 = Math.min(dia + minHora(f) * 6e4, t1); if (x1 > x0) s += x1 - x0; } dia += 864e5; }
   return s / 6e4;
 }
 async function carregarJornadas() {
   const [{ data: js }, { data: cfg }] = await Promise.all([sb.from("jornadas").select("usuario_id,dias"), sb.from("jornada_config").select("dias_padrao").maybeSingle()]);
   S.jornadas = Object.fromEntries((js || []).map((x) => [x.usuario_id, x.dias])); S.jornadaPadrao = cfg?.dias_padrao || JORNADA_PADRAO;
+  const { data: h, error: eh } = await sb.from("jornadas_hist").select("id,usuario_id,desde,dias,sem_horario").order("desde");
+  S.jh = eh || !h?.length ? null : h.reduce((m, x) => { (m[x.usuario_id || ""] ??= []).push({ id: x.id, desde: JH_INI(x.desde), dia: x.desde, dias: x.dias, sem: x.sem_horario }); return m; }, {});
 }
 const RESP = { gestor: ["Gestor", "encaminhar / direcionar", "#7E0C16"], manut: ["Manutentor", "da OS chegar até finalizar", "#1E8E4E"], tec: ["Técnico", "confirmar o serviço", "#C9A227"] };
 const RESP_M = [["fila", "Fila (até iniciar)", "#A1A4A9"], ["des", "Deslocamento", "#2F6BD9"], ["mat", "Material", "#E39A12"], ["serv", "Serviço", "#1E8E4E"], ["par", "Pausas", "#C9B98F"], ["pred", "Serviço predial", "#8B6F47"]];
@@ -3527,7 +3565,7 @@ function filtroPeriodoHTML(p) {
 }
 const lerPeriodo = (p) => faixaPeriodo($(`#${p}Per`).value, $(`#${p}De`).value, $(`#${p}Ate`).value);
 
-const abasCtl = (sel) => `<div class="seg" id="cAba">${[["mat", "Materiais dos carros"], ["jor", "Jornada e pausas"], ["hor", "Horários"], ["sis", "Sistema"], ...(tem("admin") ? [["ava", "Avaliações"]] : [])]
+const abasCtl = (sel) => `<div class="seg" id="cAba">${[["mat", "Materiais dos carros"], ["baixa", "Baixa no sistema"], ["jor", "Jornada e pausas"], ["hor", "Horários"], ["sis", "Sistema"], ...(tem("admin") ? [["ava", "Avaliações"]] : [])]
   .map(([k, r]) => `<button data-a="${k}" aria-pressed="${k === sel}">${r}${k === "ava" ? `<b class="ava-n" id="avaN" hidden></b>` : ""}</button>`).join("")}</div>`;
 /* ---------------- avaliações do app (admin) ---------------- */
 async function viewAvaliacoes() {
@@ -3567,6 +3605,7 @@ async function viewAvaliacoes() {
 function viewControles(aba = S.abaCtl || "mat") {
   S.abaCtl = aba;
   if (aba === "hor") return viewHorarios();
+  if (aba === "baixa") return viewBaixas();
   if (aba === "ava") return viewAvaliacoes();
   const mnts = Object.values(S.usuarios).filter((u) => u.perfis.includes("manutentor")).sort((a, b) => a.nome.localeCompare(b.nome));
   const optM = `<option value="">Todos</option>${mnts.map((u) => `<option value="${u.id}">${esc(u.nome)}${u.excluido_em ? " (excluído)" : !u.ativo ? " (bloqueado)" : ""}</option>`).join("")}`;

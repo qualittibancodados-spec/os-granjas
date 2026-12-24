@@ -2600,3 +2600,12 @@ table.rt .linkish { font-size: 13px; }
 .btn-canc-forte:hover { background: #FDF2F4 !important; border-color: #C8102E !important; }
 .btn-canc-forte svg { color: #C8102E; }
 .rod-esq { margin-right: auto; }
+
+/* v9.9.7 · horários com data de início e sem horário fixo */
+.hj-desde { margin-bottom: 12px; } .hj-desde input { max-width: 200px; }
+.hj-sem { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md, 8px); margin-bottom: 12px; cursor: pointer; background: var(--surface-2); }
+.hj-sem input { margin-top: 3px; width: 18px; height: 18px; accent-color: #C8102E; } .hj-sem span { display: grid; gap: 2px; } .hj-sem small { color: var(--muted); font-size: 12.5px; }
+.hj-hist { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 10px; }
+.hj-hi { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+.hj-hi > span { display: grid; gap: 1px; } .hj-hi b { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.tag.hor-fut { background: #FDF2F4; border-color: #F2C4CB; color: #A50D25; }
